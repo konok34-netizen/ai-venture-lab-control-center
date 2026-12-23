@@ -5,6 +5,7 @@ on:
     branches: [main, independent-core-foundation]
     paths:
       - "apps/core-api/**"
+      - "apps/control-center/**"
       - ".github/workflows/core-api-ci.yml"
   pull_request:
     paths:
@@ -45,4 +46,5 @@ jobs:
       - run: npm run db:verify
       - run: npm run db:integration
       - run: npm test
+      - run: node --check ../control-center/app.js
       - run: npm run build
