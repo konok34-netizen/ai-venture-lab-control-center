@@ -59,6 +59,45 @@ try {
   );
   assert(crossTenantRead.rowCount === 0, "Cross-tenant project read was possible");
 
+  let creatorScopeRejected = false;
+  await client.query("SAVEPOINT creator_scope_check");
+  try {
+    await client.query(
+      "INSERT INTO projects (organization_id,name,created_by_user_id) VALUES ($1,'Invalid creator project',$2)",
+      [orgB,userA]
+    );
+  } catch {
+    creatorScopeRejected = true;
+    await client.query("ROLLBACK TO SAVEPOINT creator_scope_check");
+  }
+  await client.query("RELEASE SAVEPOINT creator_scope_check");
+  assert(creatorScopeRejected, "Project creation by a non-member was not rejected by the database");
+
+  let auditScopeRejected = false;
+  await client.query("SAVEPOINT audit_scope_check");
+  try {
+    await client.query(
+      "INSERT INTO audit_events (organization_id,project_id,action,resource_type,outcome) VALUES ($1,$2,'bad:scope','project','success')",
+      [orgB,projectId]
+    );
+  } catch {
+    auditScopeRejected = true;
+    await client.query("ROLLBACK TO SAVEPOINT audit_scope_check");
+  }
+  await client.query("RELEASE SAVEPOINT audit_scope_check");
+  assert(auditScopeRejected, "Cross-tenant audit/project reference was not rejected");
+
+  let roleMutationRejected = false;
+  await client.query("SAVEPOINT role_mutation_check");
+  try {
+    await client.query("UPDATE roles SET organization_id=$1 WHERE id=$2", [orgB,roleA]);
+  } catch {
+    roleMutationRejected = true;
+    await client.query("ROLLBACK TO SAVEPOINT role_mutation_check");
+  }
+  await client.query("RELEASE SAVEPOINT role_mutation_check");
+  assert(roleMutationRejected, "Assigned role scope mutation was not rejected");
+
   const approvalId = (await client.query(
     `INSERT INTO approval_requests
      (organization_id,project_id,request_type,subject_type,subject_id,title,requested_by_user_id)
