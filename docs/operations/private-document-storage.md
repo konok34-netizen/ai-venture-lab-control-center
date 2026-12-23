@@ -20,7 +20,7 @@ The document routes are registered only when database, OIDC configuration and al
 2. Enable server-side encryption and object versioning.
 3. Give the API service identity minimum object permissions on this bucket only.
 4. Restrict network access where supported.
-5. Configure CORS for the exact Control Center origin only. Allow PUT and signed headers Content-Type, x-amz-meta-organizationid and x-amz-meta-projectid. Do not enable public GET.
+5. Configure CORS for the exact Control Center origin only. Allow PUT and signed headers Content-Type, x-amz-checksum-sha256, x-amz-meta-organizationid and x-amz-meta-projectid. Do not enable public GET.
 6. Keep secrets in the hosting platform secret manager and rotate exposed credentials.
 
 ## API flow
@@ -28,10 +28,10 @@ The document routes are registered only when database, OIDC configuration and al
 1. An authenticated user with document:create and active project membership requests POST /v1/documents/upload-url.
 2. The API returns a five-minute object-specific presigned PUT URL. The key is generated server-side under org/<organization>/project/<project>/.
 3. The browser uploads directly to the private bucket.
-4. The browser calls POST /v1/documents/complete. The API verifies object existence, content length, MIME type and tenant/project metadata before writing document metadata and version 1 in one database transaction.
+4. The browser calls POST /v1/documents/complete. The API verifies object existence, content length, MIME type, S3-verified SHA-256 checksum and tenant/project metadata before writing document metadata and version 1 in one database transaction.
 5. Users with document:read and active project membership can list documents and obtain two-minute presigned download URLs.
 
-The completion endpoint currently records the client-provided SHA-256 digest; object-side checksum verification must be enabled and wired before treating the digest as independently verified.
+The API binds the SHA-256 digest to the presigned PUT request using the S3 checksum header and verifies the returned S3 checksum during completion. Confirm the selected S3-compatible provider supports ChecksumSHA256 and HeadObject ChecksumMode=ENABLED before production use.
 
 ## Current limitations
 
