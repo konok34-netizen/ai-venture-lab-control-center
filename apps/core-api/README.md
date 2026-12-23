@@ -1,17 +1,16 @@
-# MYNTI Core API — foundation
+# MYNTI Core API
 
-Status: development foundation. OIDC JWT verification and database-backed organization membership checks protect the initial project API routes. User provisioning, full CRUD, document storage, approval execution, and production deployment remain unimplemented.
+Status: independent development foundation. This branch contains OIDC-protected tenant APIs, project and approval management, private S3-compatible document storage, and governed AI-agent task APIs. It is not a production deployment.
 
 ## Stack
 
-- Node.js 22+
-- TypeScript
-- Fastify 5
-- PostgreSQL 17 for isolated local development
-- Vitest
-- GitHub Actions
+- Node.js 22+, TypeScript, Fastify 5
+- PostgreSQL 17
+- OIDC JWT verification with remote JWKS
+- AWS SDK S3 client for private S3-compatible storage
+- Vitest and GitHub Actions
 
-## Run locally
+## Local development
 
 From the repository root:
 
@@ -23,46 +22,68 @@ From the repository root:
     npm run db:verify
     npm run dev
 
-The API listens on port 3000 by default.
+The API listens on port 3000 by default. Configure a test OIDC issuer, audience and JWKS endpoint before using protected routes. Provision users and map their external OIDC subject through a trusted administrative process.
 
-## Current HTTP endpoints
+## HTTP endpoints
 
-- GET /health/live — confirms that the process responds.
-- GET /health/ready — returns 200 only when a PostgreSQL connectivity check succeeds; otherwise returns 503.
-- GET /v1/me — returns the verified actor and selected organization.
-- GET /v1/projects — lists only projects where the actor has an active project membership.
-- POST /v1/projects — creates a project and grants its creator manager access.
-- POST /v1/approvals — creates a tenant-scoped approval request.
-- POST /v1/approvals/:approvalId/decision — atomically records an approval or rejection.
+- GET /health/live and GET /health/ready
+- GET /v1/me
+- GET/POST /v1/projects
+- GET/POST /v1/approvals
+- GET /v1/approvals/:approvalId
+- POST /v1/approvals/:approvalId/decision
+- POST /v1/approvals/:approvalId/cancel
+- GET/POST/PATCH /v1/agents
+- POST /v1/agents/:agentId/tasks
+- GET /v1/agent-tasks
+- POST /v1/agent-tasks/:taskId/start
+- POST /v1/agent-tasks/:taskId/complete
+- GET /v1/documents
+- POST /v1/documents/upload-url
+- POST /v1/documents/complete
+- GET /v1/documents/:documentId/download-url
 
-## Identity and authorization foundation
+Document routes are registered only when private storage is configured. Browser access is disabled unless WEB_ORIGIN is set to the exact allowed origin.
 
-Migration 001 defines users, organizations, roles, and organization memberships. It includes status constraints, tenant membership uniqueness, and a database trigger preventing an organization membership from using another tenant's role. Migration 002 adds tenant-scoped projects and project memberships, document metadata/version pointers, generic approval requests and decision history, and append-only audit events. Migration 003 adds the unique external OIDC subject mapping. File bytes are deliberately not stored in PostgreSQL; private object storage and authorization are still future work.
+## Identity and authorization
 
-OIDC configuration (`OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`) enables the `/v1` routes. Bearer JWTs are verified against the provider's remote JWKS, issuer and audience; the `sub` claim is mapped to a pre-provisioned `users.external_subject`. The organization is selected with `X-Organization-Id`; active user, organization, membership and role records are loaded from PostgreSQL on every request. `GET /v1/me`, project list/create, approval request creation and approval decision routes are implemented. Project listing is additionally limited to active project memberships. Project creation requires `project:create`; approval routes require `approval:create` or `approval:decide`. Mutating operations emit audit events. There is intentionally no self-service user provisioning or token issuance endpoint.
+OIDC bearer tokens are verified against issuer, audience and provider JWKS. The token subject is mapped to a pre-provisioned users.external_subject. X-Organization-Id selects the active tenant. Active user, organization membership and role permissions are loaded on each request. Project-scoped operations also require active project membership.
 
-## Database migrations
+No self-service user provisioning or token issuance endpoint exists. Do not put identity-provider secrets in the browser.
 
-`npm run db:migrate` applies ordered SQL migrations to the database selected by `DATABASE_URL`. Each migration is recorded with a SHA-256 checksum, guarded by a PostgreSQL advisory lock, and applied transactionally. An already-applied migration whose contents have changed causes the runner to stop. Use only a disposable local/test database until the schema has been independently reviewed.
+## Private document storage
 
-## Verify
+Configure S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY in the API host's secret manager. S3_ENDPOINT and S3_FORCE_PATH_STYLE are optional. Never commit credentials. See docs/operations/private-document-storage.md for private bucket, CORS, encryption and IAM requirements.
+
+The API creates organization/project-prefixed object keys, issues five-minute upload URLs and two-minute download URLs, and verifies uploaded object's size, MIME type and tenant/project metadata before storing document metadata and version history. Upload limit: 25 MiB. The recorded SHA-256 is supplied by the client and is not yet independently verified against the object-store checksum. Malware scanning, multipart upload and orphan cleanup remain future hardening tasks.
+
+## AI-agent governance
+
+Migration 004 adds organization/project-scoped agents, task records and append-only task events. Agents are created disabled and must be explicitly activated. A central policy check restricts organization, project, tools, actions and task duration. Restricted actions create an approval request and hold the task. Approval decision atomically releases approved tasks to the queue; rejected requests cancel the task. Task start checks the approval state again. This is governance/API plumbing, not an autonomous agent runtime or worker; no model/tool execution service is included.
+
+## Migrations and tests
+
+Migrations 001–004 are ordered, checksummed and applied transactionally under a PostgreSQL advisory lock. CI uses a disposable PostgreSQL 17 service, applies migrations twice, verifies schema, tests tenant isolation, approvals, audit immutability and agent-task scope, then runs unit tests, typecheck and build.
+
+Run:
 
     npm run typecheck
     npm test
+    npm run db:migrate
+    npm run db:migrate
+    npm run db:verify
+    npm run db:integration
     npm run build
 
-CI starts a disposable PostgreSQL 17 service, applies migrations twice (checking idempotency), verifies required tables/triggers, runs tenant-isolation/approval/audit integration checks, then runs TypeScript, unit-test and build checks.
+Only run migrations against isolated local/test databases. **Migrations have not been applied to production or any user-owned production database.**
 
-## Security boundaries
+## Control Center UI
 
-- The current `/v1` API is deliberately limited to identity inspection and project list/create; it is not a complete product API.
-- Users must be provisioned by a trusted administrator and mapped to an OIDC `sub` before they can access the API.
-- OIDC is disabled unless issuer, audience and JWKS URL are all configured.
-- Document file upload/storage APIs, approval listing APIs, AI-agent execution/governance and production hardening are not implemented.
-- Migrations 001–003 are source files; CI applies them to a disposable PostgreSQL 17 service and verifies the resulting schema. They have not been applied to any production or user-owned database.
-- Project/document/approval scope must be validated by trusted server code; database foreign keys provide additional consistency but do not replace authorization.
-- Audit events reject UPDATE and DELETE at the database layer, but application code must emit success, denied, and error events.
-- No credentials or real user data are included.
-- The browser must never connect directly to PostgreSQL.
-- Apply migrations only to isolated development/test databases until reviewed.
-- Do not deploy this scaffold as a production service.
+The browser dashboard is in apps/control-center. Follow apps/control-center/README.md. It uses a short-lived OIDC access token supplied by the operator and does not store it in browser storage. The UI is a development preview, not a production-hardened admin console.
+
+## Explicit non-production boundaries
+
+- No production database migration or production deployment has been performed.
+- No production S3 bucket or credentials have been provisioned.
+- MYNTI Next / Base44 remains untouched.
+- Pull request review and deployment remain separate release gates.
