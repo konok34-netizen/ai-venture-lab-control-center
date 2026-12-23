@@ -5,7 +5,8 @@ const docs=[["Enterprise architecture overview","Architecture","Alex Morgan","Or
 const decisions=[["DEC-018","Adopt tiered approval model","Approved","Alex Morgan","Dec 20"],["DEC-017","Defer vector memory to later phase","Approved","Jordan Lee","Dec 18"],["DEC-016","Use organization-scoped projects","In review","Maya Chen","Dec 17"]];
 const agents=[["Insight Analyst","Summarizes project metrics","Enterprise Core","Read documents · Generate summaries","Active"],["Policy Assistant","Reviews access policy drafts","Identity & Access","Read policy · Flag risks","Paused"],["Knowledge Curator","Organizes approved documents","Knowledge Hub","Read documents · Suggest tags","Active"]];
 const activity=[["Maya Chen","Submitted access policy update","Approval","Today · 10:42"],["Jordan Lee","Updated agent governance notes","Document","Today · 09:18"],["Alex Morgan","Created Enterprise Core project","Project","Yesterday · 16:30"],["Sam Rivera","Added product discovery notes","Document","Dec 21 · 14:05"]];
-const initialData={projects:structuredClone(projects),approvals:structuredClone(approvals),activity:structuredClone(activity),members:structuredClone(members),docs:structuredClone(docs),decisions:structuredClone(decisions),agents:structuredClone(agents)};\nlet current="Overview";
+const initialData={projects:structuredClone(projects),approvals:structuredClone(approvals),activity:structuredClone(activity),members:structuredClone(members),docs:structuredClone(docs),decisions:structuredClone(decisions),agents:structuredClone(agents)};
+let current="Overview";
 const page=document.querySelector("#page"),crumb=document.querySelector("#crumb");
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function toast(msg){const t=document.querySelector("#toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2300)}
