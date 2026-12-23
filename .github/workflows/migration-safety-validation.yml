@@ -1,0 +1,62 @@
+name: Migration Safety Validation
+
+on:
+  push:
+    branches:
+      - migration-safety-validation
+  pull_request:
+    paths:
+      - "apps/core-api/migrations/**"
+      - "apps/core-api/src/db/**"
+      - "apps/core-api/package.json"
+      - ".github/workflows/migration-safety-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-migration-validation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: mynti_test
+          POSTGRES_PASSWORD: mynti_test
+          POSTGRES_DB: mynti_migration_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mynti_test -d mynti_migration_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: apps/core-api
+    env:
+      DATABASE_URL: postgresql://mynti_test:mynti_test@localhost:5432/mynti_migration_test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Apply migrations to disposable PostgreSQL
+        run: npm run db:migrate
+      - name: Verify migration idempotency
+        run: npm run db:migrate
+      - name: Verify migrated schema
+        run: npm run db:verify
+      - name: Run PostgreSQL tenant and governance integration tests
+        run: npm run db:integration
+      - name: Run API unit tests
+        run: npm test
+      - name: Typecheck API
+        run: npm run typecheck
+      - name: Build API
+        run: npm run build
