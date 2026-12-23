@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Independent MYNTI core API foundation",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
@@ -22,5 +24,6 @@
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",
     "vitest": "^3.0.5"
-  }
+  },
+  "type": "module"
 }
