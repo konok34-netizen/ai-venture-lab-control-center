@@ -59,6 +59,8 @@ OIDC bearer tokens are verified against issuer, audience and provider JWKS. The 
 
 No self-service user provisioning or token issuance endpoint exists. Do not put identity-provider secrets in the browser.
 
+For an empty, newly migrated database only, the trusted operator may provision the first organization owner with `npm run db:bootstrap-owner` after setting `BOOTSTRAP_EMAIL`, `BOOTSTRAP_DISPLAY_NAME`, `BOOTSTRAP_OIDC_SUBJECT` and `BOOTSTRAP_ORGANIZATION_NAME` in the operator's local shell. The command refuses to run if any organization already exists, requires migration 005, and records the action in the audit log. Never run this command against a populated database; later user provisioning requires a separate controlled administrative process.
+
 ## Private document storage
 
 Configure S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY in the API host's secret manager. S3_ENDPOINT and S3_FORCE_PATH_STYLE are optional. Never commit credentials. See docs/operations/private-document-storage.md for private bucket, CORS, encryption and IAM requirements.
