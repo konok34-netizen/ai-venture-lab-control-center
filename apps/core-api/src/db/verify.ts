@@ -10,7 +10,8 @@ try {
   );
   const expectedMigrations = [
     "001_identity_organizations.sql",
-    "002_projects_documents_approvals_audit.sql"
+    "002_projects_documents_approvals_audit.sql",
+    "003_external_identity.sql"
   ];
   const applied = migrations.rows.map(row => row.name);
   for (const name of expectedMigrations) {
