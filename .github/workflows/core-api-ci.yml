@@ -1,0 +1,30 @@
+name: MYNTI Core API CI
+
+on:
+  push:
+    branches: [main, independent-core-foundation]
+    paths:
+      - "apps/core-api/**"
+      - ".github/workflows/core-api-ci.yml"
+  pull_request:
+    paths:
+      - "apps/core-api/**"
+      - ".github/workflows/core-api-ci.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/core-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/core-api/package-lock.json
+      - run: npm install
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
