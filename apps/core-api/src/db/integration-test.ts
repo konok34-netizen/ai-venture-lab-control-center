@@ -74,6 +74,41 @@ try {
     [approvalId,userA]
   );
 
+  const agentId = (await client.query(
+    `INSERT INTO ai_agents
+     (organization_id, project_id, name, status, allowed_tools, allowed_actions, created_by_user_id)
+     VALUES ($1,$2,'Integration Agent','active',ARRAY['read_documents'],ARRAY['read'], $3)
+     RETURNING id`,
+    [orgA, projectId, userA]
+  )).rows[0].id as string;
+  const taskId = (await client.query(
+    `INSERT INTO ai_agent_tasks
+     (organization_id, project_id, agent_id, requested_by_user_id, task_scope, requested_actions, status)
+     VALUES ($1,$2,$3,$4,'{"purpose":"integration"}'::jsonb,ARRAY['read'],'queued')
+     RETURNING id`,
+    [orgA, projectId, agentId, userA]
+  )).rows[0].id as string;
+  await client.query(
+    "INSERT INTO ai_agent_task_events (task_id,event_type,outcome) VALUES ($1,'created','success')",
+    [taskId]
+  );
+
+  let crossTenantAgentRejected = false;
+  await client.query("SAVEPOINT agent_scope_check");
+  try {
+    await client.query(
+      `INSERT INTO ai_agent_tasks
+       (organization_id, agent_id, requested_by_user_id)
+       VALUES ($1,$2,$3)`,
+      [orgB, agentId, userB]
+    );
+  } catch {
+    crossTenantAgentRejected = true;
+    await client.query("ROLLBACK TO SAVEPOINT agent_scope_check");
+  }
+  await client.query("RELEASE SAVEPOINT agent_scope_check");
+  assert(crossTenantAgentRejected, "Cross-tenant agent task creation was not rejected");
+
   const auditId = (await client.query(
     "INSERT INTO audit_events (organization_id,actor_user_id,action,resource_type,outcome) VALUES ($1,$2,'integration:test','integration','success') RETURNING id",
     [orgA,userA]
@@ -86,7 +121,7 @@ try {
   await client.query("RELEASE SAVEPOINT audit_immutability_check");
   assert(auditProtected, "Audit event mutation was not rejected");
 
-  process.stdout.write("PostgreSQL integration checks passed: tenant role scope, project isolation, approvals and append-only audit.\n");
+  process.stdout.write("PostgreSQL integration checks passed: tenant role scope, project isolation, approvals, agent task tenant isolation and append-only audit.\n");
 } finally {
   await client.query("ROLLBACK");
   client.release();
