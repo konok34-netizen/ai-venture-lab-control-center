@@ -33,12 +33,14 @@ try {
   );
 
   let scopeRejected = false;
+  await client.query("SAVEPOINT role_scope_check");
   try {
     await client.query(
       "INSERT INTO organization_memberships (organization_id,user_id,role_id,status) VALUES ($1,$2,$3,'active')",
       [orgB,userA,roleA]
     );
-  } catch { scopeRejected = true; }
+  } catch { scopeRejected = true; await client.query("ROLLBACK TO SAVEPOINT role_scope_check"); }
+  await client.query("RELEASE SAVEPOINT role_scope_check");
   assert(scopeRejected, "Cross-tenant role assignment was not rejected");
 
   const projectId = (await client.query(
@@ -77,9 +79,11 @@ try {
     [orgA,userA]
   )).rows[0].id as string;
   let auditProtected = false;
+  await client.query("SAVEPOINT audit_immutability_check");
   try {
     await client.query("UPDATE audit_events SET action='changed' WHERE id=$1", [auditId]);
-  } catch { auditProtected = true; }
+  } catch { auditProtected = true; await client.query("ROLLBACK TO SAVEPOINT audit_immutability_check"); }
+  await client.query("RELEASE SAVEPOINT audit_immutability_check");
   assert(auditProtected, "Audit event mutation was not rejected");
 
   process.stdout.write("PostgreSQL integration checks passed: tenant role scope, project isolation, approvals and append-only audit.\n");
