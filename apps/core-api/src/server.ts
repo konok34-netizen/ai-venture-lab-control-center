@@ -1,6 +1,7 @@
 import { Pool } from "pg";
 import { buildApp } from "./app.js";
 import { createPrivateStorage } from "./documents/private-storage.js";
+import { createOidcProviderConfig, type IdentityProvider } from "./authz/provider-config.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -18,13 +19,15 @@ function isSecureServiceUrl(value: string | undefined): boolean {
   }
 }
 
-const oidcIssuer = process.env.OIDC_ISSUER;
-const oidcAudience = process.env.OIDC_AUDIENCE?.trim();
-const oidcJwksUrl = process.env.OIDC_JWKS_URL;
-const oidc = oidcIssuer && oidcAudience && oidcAudience.length > 0 &&
-  isSecureServiceUrl(oidcIssuer) && isSecureServiceUrl(oidcJwksUrl)
-  ? { issuer: oidcIssuer, audience: oidcAudience, jwksUrl: oidcJwksUrl! }
-  : undefined;
+const provider = (process.env.OIDC_PROVIDER ?? "entra") as IdentityProvider;
+let oidc;
+try {
+  oidc = provider === "entra" || provider === "auth0"
+    ? createOidcProviderConfig(provider, process.env)
+    : undefined;
+} catch {
+  oidc = undefined;
+}
 
 const storageEndpoint = process.env.S3_ENDPOINT;
 const storageConfig = process.env.S3_BUCKET && process.env.S3_REGION &&
