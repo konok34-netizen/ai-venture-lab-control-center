@@ -5,7 +5,7 @@ import { withTenantTransaction } from "./tenant-context.js";
 const organizationId = "11111111-1111-4111-8111-111111111111";
 
 function createPoolMock(options: { failOn?: string } = {}) {
-  const calls: Array<{ sql: string; values?: unknown[] }> = [];
+  const calls: Array<{ sql: string; values?: unknown[] | undefined }> = [];
   const release = vi.fn();
   const client = {
     query: vi.fn(async (sql: string, values?: unknown[]) => {
