@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
-import { authenticateActor, requirePermission, type OidcConfig } from "./authz/oidc.js";
+import { authenticateActor, requirePermission, type OidcConfig } from "./authz/oidc.js";\nimport type { createPrivateStorage } from "./documents/private-storage.js";
 
 export type ReadinessCheck = () => Promise<boolean>;
 export type ApiOptions = {
@@ -194,6 +194,144 @@ export function buildApp(
       );
       return reply.code(201).send({ approval });
     });
+
+    if (options.storage) {
+      const storage = options.storage;
+      app.post<{
+        Body: { projectId?: string; title?: string; description?: string; mimeType?: string; sizeBytes?: number };
+      }>("/v1/documents/upload-url", async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "document:create");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const body = request.body ?? {};
+        if (!body.projectId || !body.title?.trim() || !body.mimeType ||
+            !Number.isSafeInteger(body.sizeBytes) || (body.sizeBytes ?? 0) < 1 ||
+            body.title.length > 240) return reply.code(400).send({ error: "invalid_document" });
+        const membership = await pool.query(
+          `SELECT 1 FROM project_memberships
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active'`,
+          [actor.organizationId, body.projectId, actor.userId]
+        );
+        if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
+        try {
+          const upload = await storage.createUploadUrl({
+            organizationId: actor.organizationId, projectId: body.projectId,
+            mimeType: body.mimeType, sizeBytes: body.sizeBytes!
+          });
+          return reply.code(201).send({
+            uploadUrl: upload.url, storageKey: upload.key, expiresIn: upload.expiresIn,
+            document: { projectId: body.projectId, title: body.title.trim(), description: body.description?.slice(0, 4000) ?? "", mimeType: body.mimeType, sizeBytes: body.sizeBytes }
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "storage_error";
+          return reply.code(400).send({ error: message });
+        }
+      });
+
+      app.post<{
+        Body: { projectId?: string; storageKey?: string; title?: string; description?: string; mimeType?: string; sizeBytes?: number; checksumSha256?: string };
+      }>("/v1/documents/complete", async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "document:create");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const body = request.body ?? {};
+        if (!body.projectId || !body.storageKey || !body.title?.trim() ||
+            !body.mimeType || !Number.isSafeInteger(body.sizeBytes) ||
+            !/^[a-f0-9]{64}$/.test(body.checksumSha256 ?? "")) {
+          return reply.code(400).send({ error: "invalid_document_metadata" });
+        }
+        const expectedPrefix = `org/${actor.organizationId}/project/${body.projectId}/`;
+        if (!body.storageKey.startsWith(expectedPrefix)) return reply.code(403).send({ error: "storage_scope_mismatch" });
+        const membership = await pool.query(
+          `SELECT 1 FROM project_memberships
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active'`,
+          [actor.organizationId, body.projectId, actor.userId]
+        );
+        if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
+        try {
+          const object = await storage.inspectObject({ key: body.storageKey });
+          if (object.sizeBytes !== body.sizeBytes || object.mimeType !== body.mimeType ||
+              object.metadata.organizationid !== actor.organizationId ||
+              object.metadata.projectid !== body.projectId) {
+            return reply.code(400).send({ error: "uploaded_object_mismatch" });
+          }
+          const client = await pool.connect();
+          try {
+            await client.query("BEGIN");
+            const inserted = await client.query(
+              `INSERT INTO documents
+               (organization_id, project_id, title, description, storage_key, mime_type,
+                size_bytes, checksum_sha256, created_by_user_id)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+               RETURNING id, project_id, title, description, mime_type, size_bytes,
+                         checksum_sha256, status, created_at`,
+              [actor.organizationId, body.projectId, body.title.trim(),
+               body.description?.slice(0, 4000) ?? "", body.storageKey, body.mimeType,
+               body.sizeBytes, body.checksumSha256, actor.userId]
+            );
+            await client.query(
+              `INSERT INTO document_versions
+               (organization_id, project_id, document_id, version_number, storage_key,
+                mime_type, size_bytes, checksum_sha256, created_by_user_id)
+               VALUES ($1,$2,$3,1,$4,$5,$6,$7,$8)`,
+              [actor.organizationId, body.projectId, inserted.rows[0].id, body.storageKey,
+               body.mimeType, body.sizeBytes, body.checksumSha256, actor.userId]
+            );
+            await client.query(
+              `INSERT INTO audit_events
+               (organization_id, project_id, actor_user_id, action, resource_type, resource_id, outcome)
+               VALUES ($1,$2,$3,'document:upload','document',$4,'success')`,
+              [actor.organizationId, body.projectId, actor.userId, inserted.rows[0].id]
+            );
+            await client.query("COMMIT");
+            return reply.code(201).send({ document: inserted.rows[0] });
+          } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+          } finally {
+            client.release();
+          }
+        } catch (error) {
+          request.log.error(error);
+          return reply.code(400).send({ error: "document_upload_verification_failed" });
+        }
+      });
+
+      app.get<{ Params: { documentId: string } }>("/v1/documents/:documentId/download-url", async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "document:read");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const result = await pool.query(
+          `SELECT d.storage_key FROM documents d
+           JOIN project_memberships pm ON pm.project_id = d.project_id
+             AND pm.organization_id = d.organization_id
+             AND pm.user_id = $3 AND pm.status = 'active'
+           WHERE d.id = $1 AND d.organization_id = $2 AND d.status = 'active'`,
+          [request.params.documentId, actor.organizationId, actor.userId]
+        );
+        if (!result.rowCount) return reply.code(404).send({ error: "document_not_found" });
+        const download = await storage.createDownloadUrl({ key: result.rows[0].storage_key });
+        return { downloadUrl: download.url, expiresIn: download.expiresIn };
+      });
+    }
 
     app.get<{ Querystring: { status?: string; limit?: string; offset?: string } }>(
       "/v1/approvals",
