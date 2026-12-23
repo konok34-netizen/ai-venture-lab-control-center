@@ -29,7 +29,7 @@ const storage = storageConfig ? createPrivateStorage(storageConfig) : undefined;
 
 const app = buildApp(
   createDatabaseReadinessCheck(databaseUrl),
-  pool && oidc ? { pool, oidc, ...(storage ? { storage } : {}) } : {}
+  pool && oidc ? { pool, oidc, ...(storage ? { storage } : {}), ...(process.env.WEB_ORIGIN ? { webOrigin: process.env.WEB_ORIGIN } : {}) } : {}
 );
 
 if (pool || storage) {
