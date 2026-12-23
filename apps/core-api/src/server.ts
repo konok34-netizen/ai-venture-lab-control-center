@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { buildApp, createDatabaseReadinessCheck } from "./app.js";
+import { buildApp, createDatabaseReadinessCheck } from "./app.js";\nimport { createPrivateStorage } from "./documents/private-storage.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -15,7 +15,7 @@ const oidc = oidcIssuer && oidcAudience && oidcJwksUrl
 
 const app = buildApp(
   createDatabaseReadinessCheck(databaseUrl),
-  pool && oidc ? { pool, oidc } : {}
+  pool && oidc ? { pool, oidc, ...(storage ? { storage } : {}) } : {}
 );
 
 if (pool) {
