@@ -897,8 +897,15 @@ export function buildApp(
           await client.query("BEGIN");
           const locked = await client.query(
             `SELECT id, project_id, status FROM approval_requests
-             WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
-            [request.params.approvalId, actor.organizationId]
+             WHERE id = $1 AND organization_id = $2
+               AND (project_id IS NULL OR EXISTS (
+                 SELECT 1 FROM project_memberships pm
+                 WHERE pm.project_id = approval_requests.project_id
+                   AND pm.organization_id = approval_requests.organization_id
+                   AND pm.user_id = $3 AND pm.status = 'active'
+               ))
+             FOR UPDATE`,
+            [request.params.approvalId, actor.organizationId, actor.userId]
           );
           const current = locked.rows[0];
           if (!current) {
