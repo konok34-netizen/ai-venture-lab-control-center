@@ -43,5 +43,6 @@ jobs:
       - run: npm run db:migrate
       - run: npm run db:migrate
       - run: npm run db:verify
+      - run: npm run db:integration
       - run: npm test
       - run: npm run build
