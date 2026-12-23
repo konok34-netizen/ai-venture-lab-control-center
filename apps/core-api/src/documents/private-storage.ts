@@ -46,7 +46,15 @@ export function createPrivateStorage(config: PrivateStorageConfig) {
       return getSignedUrl(client, command, { expiresIn: 300 }).then(url => ({ key, url, expiresIn: 300 }));
     },
 
-    async inspectObject(input: { key: string }) {\n      if (!input.key || input.key.startsWith("/") || input.key.includes("..")) {\n        throw new Error("invalid_storage_key");\n      }\n      const result = await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: input.key }));\n      return { sizeBytes: result.ContentLength ?? 0, mimeType: result.ContentType ?? "", metadata: result.Metadata ?? {} };\n    },\n\n    createDownloadUrl(input: { key: string }) {
+    async inspectObject(input: { key: string }) {
+      if (!input.key || input.key.startsWith("/") || input.key.includes("..")) {
+        throw new Error("invalid_storage_key");
+      }
+      const result = await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: input.key }));
+      return { sizeBytes: result.ContentLength ?? 0, mimeType: result.ContentType ?? "", metadata: result.Metadata ?? {} };
+    },
+
+    createDownloadUrl(input: { key: string }) {
       if (!input.key || input.key.startsWith("/") || input.key.includes("..")) {
         throw new Error("invalid_storage_key");
       }
