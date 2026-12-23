@@ -56,7 +56,7 @@ const requiredMigrations = [
 
 const app = buildApp(
   async () => {
-    if (!pool || !oidc || !storage) return false;
+    if (!pool || !oidc || !storage || !validWebOrigin) return false;
     try {
       const result = await pool.query<{ applied: string[] }>(
         "SELECT array_agg(name ORDER BY name) AS applied FROM schema_migrations WHERE name = ANY($1::text[])",
