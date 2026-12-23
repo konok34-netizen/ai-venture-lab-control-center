@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
+import cors from "@fastify/cors";
 import { Pool } from "pg";
 import { authenticateActor, requirePermission, type OidcConfig } from "./authz/oidc.js";
 import type { createPrivateStorage } from "./documents/private-storage.js";
@@ -9,6 +10,7 @@ export type ApiOptions = {
   pool?: Pool;
   oidc?: OidcConfig;
   storage?: ReturnType<typeof createPrivateStorage>;
+  webOrigin?: string;
 };
 
 export function buildApp(
@@ -16,6 +18,11 @@ export function buildApp(
   options: ApiOptions = {}
 ): FastifyInstance {
   const app = Fastify({ logger: false });
+  app.register(cors, {
+    origin: options.webOrigin ? [options.webOrigin] : false,
+    methods: ["GET", "POST", "PATCH", "OPTIONS"],
+    allowedHeaders: ["Authorization", "Content-Type", "X-Organization-Id"]
+  });
 
   app.get("/health/live", async () => ({ status: "alive" }));
 
