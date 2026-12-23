@@ -34,8 +34,8 @@ try {
     "SELECT name FROM schema_migrations WHERE name = '005_tenant_integrity_constraints.sql'"
   );
   if (!migrations.rowCount) throw new Error("Apply and verify all reviewed migrations before bootstrapping");
-  const existing = await client.query("SELECT EXISTS (SELECT 1 FROM organizations) AS exists");
-  if (existing.rows[0]?.exists) {
+  const existing = await client.query("SELECT EXISTS (SELECT 1 FROM organizations) AS has_organizations");
+  if (existing.rows[0]?.has_organizations) {
     throw new Error("Bootstrap is disabled after the first organization exists; use the trusted admin provisioning process");
   }
 
