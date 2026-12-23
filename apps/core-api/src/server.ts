@@ -1,5 +1,6 @@
 import { Pool } from "pg";
-import { buildApp, createDatabaseReadinessCheck } from "./app.js";\nimport { createPrivateStorage } from "./documents/private-storage.js";
+import { buildApp, createDatabaseReadinessCheck } from "./app.js";
+import { createPrivateStorage } from "./documents/private-storage.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
