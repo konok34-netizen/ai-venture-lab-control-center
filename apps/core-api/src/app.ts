@@ -218,8 +218,16 @@ export function buildApp(
       const result = await pool.query(
         `SELECT id, project_id, name, status, allowed_tools, allowed_actions,
                 max_task_seconds, created_at, updated_at
-         FROM ai_agents WHERE organization_id = $1 ORDER BY created_at DESC`,
-        [actor.organizationId]
+         FROM ai_agents
+         WHERE organization_id = $1
+           AND (project_id IS NULL OR EXISTS (
+             SELECT 1 FROM project_memberships pm
+             WHERE pm.project_id = ai_agents.project_id
+               AND pm.organization_id = ai_agents.organization_id
+               AND pm.user_id = $2 AND pm.status = 'active'
+           ))
+         ORDER BY created_at DESC`,
+        [actor.organizationId, actor.userId]
       );
       return { agents: result.rows };
     });
@@ -314,8 +322,15 @@ export function buildApp(
                 t.task_scope, t.requested_actions, t.status, t.approval_request_id,
                 t.created_at, t.started_at, t.completed_at
          FROM ai_agent_tasks t JOIN ai_agents a ON a.id = t.agent_id
-         WHERE t.organization_id = $1 ORDER BY t.created_at DESC LIMIT 100`,
-        [actor.organizationId]
+         WHERE t.organization_id = $1
+           AND (t.project_id IS NULL OR EXISTS (
+             SELECT 1 FROM project_memberships pm
+             WHERE pm.project_id = t.project_id
+               AND pm.organization_id = t.organization_id
+               AND pm.user_id = $2 AND pm.status = 'active'
+           ))
+         ORDER BY t.created_at DESC LIMIT 100`,
+        [actor.organizationId, actor.userId]
       );
       return { tasks: result.rows };
     });
@@ -720,8 +735,14 @@ export function buildApp(
                   due_at, decided_at, created_at, updated_at
            FROM approval_requests
            WHERE organization_id = $1 AND ($2::text IS NULL OR status = $2)
-           ORDER BY created_at DESC LIMIT $3 OFFSET $4`,
-          [actor.organizationId, status ?? null, limit, offset]
+             AND (project_id IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships pm
+               WHERE pm.project_id = approval_requests.project_id
+                 AND pm.organization_id = approval_requests.organization_id
+                 AND pm.user_id = $3 AND pm.status = 'active'
+             ))
+           ORDER BY created_at DESC LIMIT $4 OFFSET $5`,
+          [actor.organizationId, status ?? null, actor.userId, limit, offset]
         );
         return { approvals: result.rows, pagination: { limit, offset } };
       }
@@ -749,8 +770,13 @@ export function buildApp(
            FROM approval_requests a
            LEFT JOIN approval_decisions d ON d.approval_request_id = a.id
            WHERE a.id = $1 AND a.organization_id = $2
+             AND (a.project_id IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships pm
+               WHERE pm.project_id = a.project_id AND pm.organization_id = a.organization_id
+                 AND pm.user_id = $3 AND pm.status = 'active'
+             ))
            GROUP BY a.id`,
-          [request.params.approvalId, actor.organizationId]
+          [request.params.approvalId, actor.organizationId, actor.userId]
         );
         if (!result.rowCount) return reply.code(404).send({ error: "approval_not_found" });
         return { approval: result.rows[0] };
