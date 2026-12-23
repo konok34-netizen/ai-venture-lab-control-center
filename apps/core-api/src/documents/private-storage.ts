@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export type PrivateStorageConfig = {
@@ -46,7 +46,7 @@ export function createPrivateStorage(config: PrivateStorageConfig) {
       return getSignedUrl(client, command, { expiresIn: 300 }).then(url => ({ key, url, expiresIn: 300 }));
     },
 
-    createDownloadUrl(input: { key: string }) {
+    async inspectObject(input: { key: string }) {\n      if (!input.key || input.key.startsWith("/") || input.key.includes("..")) {\n        throw new Error("invalid_storage_key");\n      }\n      const result = await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: input.key }));\n      return { sizeBytes: result.ContentLength ?? 0, mimeType: result.ContentType ?? "", metadata: result.Metadata ?? {} };\n    },\n\n    createDownloadUrl(input: { key: string }) {
       if (!input.key || input.key.startsWith("/") || input.key.includes("..")) {
         throw new Error("invalid_storage_key");
       }
