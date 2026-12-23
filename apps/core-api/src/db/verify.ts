@@ -11,7 +11,8 @@ try {
   const expectedMigrations = [
     "001_identity_organizations.sql",
     "002_projects_documents_approvals_audit.sql",
-    "003_external_identity.sql"
+    "003_external_identity.sql",
+    "004_ai_agent_governance.sql"
   ];
   const applied = migrations.rows.map(row => row.name);
   for (const name of expectedMigrations) {
@@ -26,7 +27,8 @@ try {
   const required = [
     "users", "organizations", "roles", "organization_memberships",
     "projects", "project_memberships", "documents", "document_versions",
-    "approval_requests", "approval_decisions", "audit_events"
+    "approval_requests", "approval_decisions", "audit_events",
+    "ai_agents", "ai_agent_tasks", "ai_agent_task_events"
   ];
   for (const table of required) {
     if (!actual.has(table)) throw new Error(`Missing required table: ${table}`);
