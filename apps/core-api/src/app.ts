@@ -466,6 +466,30 @@ export function buildApp(
 
     if (options.storage) {
       const storage = options.storage;
+      app.get<{ Querystring: { projectId?: string } }>("/v1/documents", async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "document:read");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const result = await pool.query(
+          `SELECT d.id, d.project_id, d.title, d.description, d.mime_type,
+                  d.size_bytes, d.checksum_sha256, d.created_at
+           FROM documents d JOIN project_memberships pm
+             ON pm.project_id = d.project_id AND pm.organization_id = d.organization_id
+             AND pm.user_id = $2 AND pm.status = 'active'
+           WHERE d.organization_id = $1 AND d.status = 'active'
+             AND ($3::uuid IS NULL OR d.project_id = $3)
+           ORDER BY d.created_at DESC LIMIT 100`,
+          [actor.organizationId, actor.userId, request.query.projectId ?? null]
+        );
+        return { documents: result.rows };
+      });
+
       app.post<{
         Body: { projectId?: string; title?: string; description?: string; mimeType?: string; sizeBytes?: number };
       }>("/v1/documents/upload-url", async (request, reply) => {
