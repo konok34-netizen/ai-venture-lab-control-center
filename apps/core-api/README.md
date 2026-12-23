@@ -5,7 +5,7 @@ Status: independent development foundation. This branch contains OIDC-protected 
 ## Stack
 
 - Node.js 22+, TypeScript, Fastify 5
-- PostgreSQL 17
+- PostgreSQL 18 (CI) / PostgreSQL 17+
 - OIDC JWT verification with remote JWKS
 - AWS SDK S3 client for private S3-compatible storage
 - Vitest and GitHub Actions
@@ -71,7 +71,7 @@ Migration 004 adds organization/project-scoped agents, task records and append-o
 
 ## Migrations and tests
 
-Migrations 001–004 are ordered, checksummed and applied transactionally under a PostgreSQL advisory lock. CI uses a disposable PostgreSQL 17 service, applies migrations twice, verifies schema, tests tenant isolation, approvals, audit immutability and agent-task scope, then runs unit tests, typecheck and build.
+Migrations 001–005 are ordered, checksummed and applied transactionally under a PostgreSQL advisory lock. CI uses a disposable PostgreSQL 17 service, applies migrations twice, verifies schema, tests tenant isolation, database-enforced creator and audit scope, approvals, audit immutability and agent-task scope, then runs unit tests, typecheck and build.
 
 Run:
 
