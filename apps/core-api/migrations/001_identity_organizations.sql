@@ -49,7 +49,7 @@ CREATE TABLE organization_memberships (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  role_id uuid NOT NULL REFERENCES roles(id) RESTRICT,
+  role_id uuid NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
   status text NOT NULL DEFAULT 'invited'
     CHECK (status IN ('invited', 'active', 'suspended', 'revoked')),
   invited_by_user_id uuid NULL REFERENCES users(id) ON DELETE SET NULL,
