@@ -10,6 +10,14 @@ Status: independent development foundation. This branch contains OIDC-protected 
 - AWS SDK S3 client for private S3-compatible storage
 - Vitest and GitHub Actions
 
+## Deployment preparation (Railway)
+
+A root `Dockerfile` and `railway.toml` are provided for a Railway API service. The service expects the following runtime variables in Railway's secret manager: `DATABASE_URL`, `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `WEB_ORIGIN`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`; optional S3 variables are `S3_ENDPOINT` and `S3_FORCE_PATH_STYLE`. Use a private, dedicated production PostgreSQL database and private S3 bucket. Do not copy test credentials from CI.
+
+The Railway health check uses `/health/ready`; deployment will remain unhealthy until the database is reachable. **Do not add an automatic migration command to the service start command.** Apply migrations only after a separately reviewed release plan, backup and explicit production-migration approval. Keep the Control Center UI on its separately managed static hosting origin and set `WEB_ORIGIN` to that exact HTTPS origin.
+
+This repository configuration prepares the service build; it does not create a Railway project, database, bucket, secrets, or deployment.
+
 ## Local development
 
 From the repository root:
