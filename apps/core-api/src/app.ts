@@ -255,7 +255,7 @@ export function buildApp(
       if (body.projectId) {
         const membership = await pool.query(
           `SELECT 1 FROM project_memberships
-           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager') AND access_level IN ('member', 'manager')`,
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level = 'manager'`,
           [actor.organizationId, body.projectId, actor.userId]
         );
         if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
@@ -370,7 +370,7 @@ export function buildApp(
         if (projectId) {
           const membership = await pool.query(
             `SELECT 1 FROM project_memberships WHERE organization_id = $1
-             AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager') AND access_level IN ('member', 'manager')`,
+             AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager')`,
             [actor.organizationId, projectId, actor.userId]
           );
           if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
@@ -524,7 +524,7 @@ export function buildApp(
                  SELECT 1 FROM project_memberships pm
                  WHERE pm.project_id = ai_agent_tasks.project_id
                    AND pm.organization_id = ai_agent_tasks.organization_id
-                   AND pm.user_id = $3 AND pm.status = 'active' AND pm.access_level = 'manager'
+                   AND pm.user_id = $3 AND pm.status = 'active' AND pm.access_level IN ('member', 'manager')
                ))
              FOR UPDATE`,
             [request.params.taskId, actor.organizationId, actor.userId]
@@ -611,7 +611,7 @@ export function buildApp(
             !/^[A-Za-z0-9+/]{43}=$/.test(body.checksumSha256 ?? "") || body.title.length > 240) return reply.code(400).send({ error: "invalid_document" });
         const membership = await pool.query(
           `SELECT 1 FROM project_memberships
-           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager') AND access_level IN ('member', 'manager')`,
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager')`,
           [actor.organizationId, body.projectId, actor.userId]
         );
         if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
@@ -652,7 +652,7 @@ export function buildApp(
         if (!body.storageKey.startsWith(expectedPrefix)) return reply.code(403).send({ error: "storage_scope_mismatch" });
         const membership = await pool.query(
           `SELECT 1 FROM project_memberships
-           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager') AND access_level IN ('member', 'manager')`,
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager')`,
           [actor.organizationId, body.projectId, actor.userId]
         );
         if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
