@@ -1,5 +1,5 @@
 -- MYNTI Core migration 001: identity and organizational foundation.
--- Apply only to an isolated development/test database. No production data is assumed.
+-- Schema foundation. Validate against an isolated database before any production release.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 

@@ -5,7 +5,7 @@ Status: independent development foundation. This branch contains OIDC-protected 
 ## Stack
 
 - Node.js 22+, TypeScript, Fastify 5
-- PostgreSQL 17
+- PostgreSQL 18 (CI) / PostgreSQL 17+
 - OIDC JWT verification with remote JWKS
 - AWS SDK S3 client for private S3-compatible storage
 - Vitest and GitHub Actions
@@ -59,6 +59,8 @@ OIDC bearer tokens are verified against issuer, audience and provider JWKS. The 
 
 No self-service user provisioning or token issuance endpoint exists. Do not put identity-provider secrets in the browser.
 
+For an empty, newly migrated database only, the trusted operator may provision the first organization owner with `npm run db:bootstrap-owner` after setting `BOOTSTRAP_EMAIL`, `BOOTSTRAP_DISPLAY_NAME`, `BOOTSTRAP_OIDC_SUBJECT` and `BOOTSTRAP_ORGANIZATION_NAME` in the operator's local shell. The command refuses to run if any organization already exists, requires migration 005, and records the action in the audit log. Never run this command against a populated database; later user provisioning requires a separate controlled administrative process.
+
 ## Private document storage
 
 Configure S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY in the API host's secret manager. S3_ENDPOINT and S3_FORCE_PATH_STYLE are optional. Never commit credentials. See docs/operations/private-document-storage.md for private bucket, CORS, encryption and IAM requirements.
@@ -71,7 +73,7 @@ Migration 004 adds organization/project-scoped agents, task records and append-o
 
 ## Migrations and tests
 
-Migrations 001–004 are ordered, checksummed and applied transactionally under a PostgreSQL advisory lock. CI uses a disposable PostgreSQL 17 service, applies migrations twice, verifies schema, tests tenant isolation, approvals, audit immutability and agent-task scope, then runs unit tests, typecheck and build.
+Migrations 001–005 are ordered, checksummed and applied transactionally under a PostgreSQL advisory lock. CI uses a disposable PostgreSQL 17 service, applies migrations twice, verifies schema, tests tenant isolation, database-enforced creator and audit scope, approvals, audit immutability and agent-task scope, then runs unit tests, typecheck and build.
 
 Run:
 

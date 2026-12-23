@@ -48,3 +48,6 @@ jobs:
       - run: npm test
       - run: node --check ../control-center/app.js
       - run: npm run build
+      - name: Build hardened API container
+        working-directory: .
+        run: docker build -f Dockerfile -t mynti-core-api:test .

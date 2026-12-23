@@ -11,7 +11,10 @@ FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app/apps/core-api
 COPY apps/core-api/package.json ./
-RUN npm install --omit=dev && npm cache clean --force
-COPY --from=build /app/apps/core-api/dist ./dist
+RUN npm install --omit=dev && npm cache clean --force \
+    && groupadd --system --gid 10001 mynti \
+    && useradd --system --uid 10001 --gid mynti --home-dir /nonexistent --shell /usr/sbin/nologin mynti
+COPY --from=build --chown=10001:10001 /app/apps/core-api/dist ./dist
+USER 10001:10001
 EXPOSE 3000
-CMD ["npm","start"]
+CMD ["node","dist/src/server.js"]

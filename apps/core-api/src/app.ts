@@ -180,7 +180,7 @@ export function buildApp(
         const membership = await pool.query(
           `SELECT 1 FROM project_memberships
            WHERE project_id = $1 AND organization_id = $2
-             AND user_id = $3 AND status = 'active'`,
+             AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager')`,
           [body.projectId, actor.organizationId, actor.userId]
         );
         if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
@@ -218,8 +218,16 @@ export function buildApp(
       const result = await pool.query(
         `SELECT id, project_id, name, status, allowed_tools, allowed_actions,
                 max_task_seconds, created_at, updated_at
-         FROM ai_agents WHERE organization_id = $1 ORDER BY created_at DESC`,
-        [actor.organizationId]
+         FROM ai_agents
+         WHERE organization_id = $1
+           AND (project_id IS NULL OR EXISTS (
+             SELECT 1 FROM project_memberships pm
+             WHERE pm.project_id = ai_agents.project_id
+               AND pm.organization_id = ai_agents.organization_id
+               AND pm.user_id = $2 AND pm.status = 'active'
+           ))
+         ORDER BY created_at DESC`,
+        [actor.organizationId, actor.userId]
       );
       return { agents: result.rows };
     });
@@ -247,7 +255,7 @@ export function buildApp(
       if (body.projectId) {
         const membership = await pool.query(
           `SELECT 1 FROM project_memberships
-           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active'`,
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level = 'manager'`,
           [actor.organizationId, body.projectId, actor.userId]
         );
         if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
@@ -286,8 +294,14 @@ export function buildApp(
         const updated = await pool.query(
           `UPDATE ai_agents SET status = $1, updated_at = now()
            WHERE id = $2 AND organization_id = $3
+             AND (project_id IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships pm
+               WHERE pm.project_id = ai_agents.project_id
+                 AND pm.organization_id = ai_agents.organization_id
+                 AND pm.user_id = $4 AND pm.status = 'active' AND pm.access_level = 'manager'
+             ))
            RETURNING id, status, updated_at`,
-          [status, request.params.agentId, actor.organizationId]
+          [status, request.params.agentId, actor.organizationId, actor.userId]
         );
         if (!updated.rowCount) return reply.code(404).send({ error: "agent_not_found" });
         await pool.query(
@@ -314,8 +328,15 @@ export function buildApp(
                 t.task_scope, t.requested_actions, t.status, t.approval_request_id,
                 t.created_at, t.started_at, t.completed_at
          FROM ai_agent_tasks t JOIN ai_agents a ON a.id = t.agent_id
-         WHERE t.organization_id = $1 ORDER BY t.created_at DESC LIMIT 100`,
-        [actor.organizationId]
+         WHERE t.organization_id = $1
+           AND (t.project_id IS NULL OR EXISTS (
+             SELECT 1 FROM project_memberships pm
+             WHERE pm.project_id = t.project_id
+               AND pm.organization_id = t.organization_id
+               AND pm.user_id = $2 AND pm.status = 'active'
+           ))
+         ORDER BY t.created_at DESC LIMIT 100`,
+        [actor.organizationId, actor.userId]
       );
       return { tasks: result.rows };
     });
@@ -349,7 +370,7 @@ export function buildApp(
         if (projectId) {
           const membership = await pool.query(
             `SELECT 1 FROM project_memberships WHERE organization_id = $1
-             AND project_id = $2 AND user_id = $3 AND status = 'active'`,
+             AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager')`,
             [actor.organizationId, projectId, actor.userId]
           );
           if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
@@ -428,10 +449,16 @@ export function buildApp(
       try {
         await client.query("BEGIN");
         const locked = await client.query(
-          `SELECT t.id, t.status, t.approval_request_id, a.status AS agent_status
+          `SELECT t.id, t.status, t.approval_request_id, t.project_id, a.status AS agent_status
            FROM ai_agent_tasks t JOIN ai_agents a ON a.id = t.agent_id
-           WHERE t.id = $1 AND t.organization_id = $2 FOR UPDATE OF t`,
-          [request.params.taskId, actor.organizationId]
+           WHERE t.id = $1 AND t.organization_id = $2
+             AND (t.project_id IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships pm
+               WHERE pm.project_id = t.project_id AND pm.organization_id = t.organization_id
+                 AND pm.user_id = $3 AND pm.status = 'active' AND pm.access_level IN ('member', 'manager')
+             ))
+           FOR UPDATE OF t`,
+          [request.params.taskId, actor.organizationId, actor.userId]
         );
         const task = locked.rows[0];
         if (!task) {
@@ -492,8 +519,15 @@ export function buildApp(
           await client.query("BEGIN");
           const locked = await client.query(
             `SELECT id, project_id, status FROM ai_agent_tasks
-             WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
-            [request.params.taskId, actor.organizationId]
+             WHERE id = $1 AND organization_id = $2
+               AND (project_id IS NULL OR EXISTS (
+                 SELECT 1 FROM project_memberships pm
+                 WHERE pm.project_id = ai_agent_tasks.project_id
+                   AND pm.organization_id = ai_agent_tasks.organization_id
+                   AND pm.user_id = $3 AND pm.status = 'active' AND pm.access_level IN ('member', 'manager')
+               ))
+             FOR UPDATE`,
+            [request.params.taskId, actor.organizationId, actor.userId]
           );
           const task = locked.rows[0];
           if (!task) {
@@ -577,7 +611,7 @@ export function buildApp(
             !/^[A-Za-z0-9+/]{43}=$/.test(body.checksumSha256 ?? "") || body.title.length > 240) return reply.code(400).send({ error: "invalid_document" });
         const membership = await pool.query(
           `SELECT 1 FROM project_memberships
-           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active'`,
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager')`,
           [actor.organizationId, body.projectId, actor.userId]
         );
         if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
@@ -618,7 +652,7 @@ export function buildApp(
         if (!body.storageKey.startsWith(expectedPrefix)) return reply.code(403).send({ error: "storage_scope_mismatch" });
         const membership = await pool.query(
           `SELECT 1 FROM project_memberships
-           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active'`,
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active' AND access_level IN ('member', 'manager')`,
           [actor.organizationId, body.projectId, actor.userId]
         );
         if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
@@ -720,8 +754,14 @@ export function buildApp(
                   due_at, decided_at, created_at, updated_at
            FROM approval_requests
            WHERE organization_id = $1 AND ($2::text IS NULL OR status = $2)
-           ORDER BY created_at DESC LIMIT $3 OFFSET $4`,
-          [actor.organizationId, status ?? null, limit, offset]
+             AND (project_id IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships pm
+               WHERE pm.project_id = approval_requests.project_id
+                 AND pm.organization_id = approval_requests.organization_id
+                 AND pm.user_id = $3 AND pm.status = 'active'
+             ))
+           ORDER BY created_at DESC LIMIT $4 OFFSET $5`,
+          [actor.organizationId, status ?? null, actor.userId, limit, offset]
         );
         return { approvals: result.rows, pagination: { limit, offset } };
       }
@@ -749,8 +789,13 @@ export function buildApp(
            FROM approval_requests a
            LEFT JOIN approval_decisions d ON d.approval_request_id = a.id
            WHERE a.id = $1 AND a.organization_id = $2
+             AND (a.project_id IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships pm
+               WHERE pm.project_id = a.project_id AND pm.organization_id = a.organization_id
+                 AND pm.user_id = $3 AND pm.status = 'active'
+             ))
            GROUP BY a.id`,
-          [request.params.approvalId, actor.organizationId]
+          [request.params.approvalId, actor.organizationId, actor.userId]
         );
         if (!result.rowCount) return reply.code(404).send({ error: "approval_not_found" });
         return { approval: result.rows[0] };
@@ -774,8 +819,15 @@ export function buildApp(
           await client.query("BEGIN");
           const locked = await client.query(
             `SELECT id, project_id, status FROM approval_requests
-             WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
-            [request.params.approvalId, actor.organizationId]
+             WHERE id = $1 AND organization_id = $2
+               AND (project_id IS NULL OR EXISTS (
+                 SELECT 1 FROM project_memberships pm
+                 WHERE pm.project_id = approval_requests.project_id
+                   AND pm.organization_id = approval_requests.organization_id
+                   AND pm.user_id = $3 AND pm.status = 'active' AND pm.access_level = 'manager'
+               ))
+             FOR UPDATE`,
+            [request.params.approvalId, actor.organizationId, actor.userId]
           );
           const current = locked.rows[0];
           if (!current) {
@@ -851,8 +903,15 @@ export function buildApp(
           await client.query("BEGIN");
           const locked = await client.query(
             `SELECT id, project_id, status FROM approval_requests
-             WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
-            [request.params.approvalId, actor.organizationId]
+             WHERE id = $1 AND organization_id = $2
+               AND (project_id IS NULL OR EXISTS (
+                 SELECT 1 FROM project_memberships pm
+                 WHERE pm.project_id = approval_requests.project_id
+                   AND pm.organization_id = approval_requests.organization_id
+                   AND pm.user_id = $3 AND pm.status = 'active' AND pm.access_level = 'manager'
+               ))
+             FOR UPDATE`,
+            [request.params.approvalId, actor.organizationId, actor.userId]
           );
           const current = locked.rows[0];
           if (!current) {

@@ -14,7 +14,8 @@
     "test": "vitest run",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:verify": "tsx src/db/verify.ts",
-    "db:integration": "tsx src/db/integration-test.ts"
+    "db:integration": "tsx src/db/integration-test.ts",
+    "db:bootstrap-owner": "tsx src/db/bootstrap-owner.ts"
   },
   "dependencies": {
     "fastify": "^5.2.1",

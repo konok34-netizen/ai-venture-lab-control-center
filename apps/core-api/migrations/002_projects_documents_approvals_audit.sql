@@ -1,5 +1,5 @@
 -- MYNTI Core migration 002: projects, documents, approvals and audit history.
--- Apply only to an isolated development/test database.
+-- Schema foundation. Validate against an isolated database before any production release.
 
 CREATE TABLE projects (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
