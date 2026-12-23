@@ -465,6 +465,67 @@ export function buildApp(
       }
     });
 
+    app.post<{ Params: { taskId: string }; Body: { outcome?: "succeeded" | "failed"; details?: Record<string, unknown> } }>(
+      "/v1/agent-tasks/:taskId/complete", async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "agent:task:execute");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const outcome = request.body?.outcome;
+        if (outcome !== "succeeded" && outcome !== "failed") {
+          return reply.code(400).send({ error: "invalid_task_outcome" });
+        }
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          const locked = await client.query(
+            `SELECT id, project_id, status FROM ai_agent_tasks
+             WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+            [request.params.taskId, actor.organizationId]
+          );
+          const task = locked.rows[0];
+          if (!task) {
+            await client.query("ROLLBACK");
+            return reply.code(404).send({ error: "task_not_found" });
+          }
+          if (task.status !== "running") {
+            await client.query("ROLLBACK");
+            return reply.code(409).send({ error: "task_not_running" });
+          }
+          const updated = await client.query(
+            `UPDATE ai_agent_tasks SET status = $1, completed_at = now()
+             WHERE id = $2 RETURNING id, status, completed_at`,
+            [outcome, task.id]
+          );
+          await client.query(
+            `INSERT INTO ai_agent_task_events (task_id, event_type, outcome, details)
+             VALUES ($1,$2,$3,$4::jsonb)`,
+            [task.id, "task_" + outcome, outcome === "succeeded" ? "success" : "error",
+             JSON.stringify(request.body?.details ?? {})]
+          );
+          await client.query(
+            `INSERT INTO audit_events (organization_id, project_id, actor_user_id, action, resource_type, resource_id, outcome)
+             VALUES ($1,$2,$3,'agent:task:complete','ai_agent_task',$4,$5)`,
+            [actor.organizationId, task.project_id, actor.userId, task.id,
+             outcome === "succeeded" ? "success" : "error"]
+          );
+          await client.query("COMMIT");
+          return { task: updated.rows[0] };
+        } catch (error) {
+          await client.query("ROLLBACK");
+          request.log.error(error);
+          return reply.code(500).send({ error: "agent_task_complete_failed" });
+        } finally {
+          client.release();
+        }
+      }
+    );
+
     if (options.storage) {
       const storage = options.storage;
       app.get<{ Querystring: { projectId?: string } }>("/v1/documents", async (request, reply) => {
