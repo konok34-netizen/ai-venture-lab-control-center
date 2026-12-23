@@ -55,7 +55,7 @@ No self-service user provisioning or token issuance endpoint exists. Do not put 
 
 Configure S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY in the API host's secret manager. S3_ENDPOINT and S3_FORCE_PATH_STYLE are optional. Never commit credentials. See docs/operations/private-document-storage.md for private bucket, CORS, encryption and IAM requirements.
 
-The API creates organization/project-prefixed object keys, issues five-minute upload URLs and two-minute download URLs, and verifies uploaded object's size, MIME type and tenant/project metadata before storing document metadata and version history. Upload limit: 25 MiB. The recorded SHA-256 is supplied by the client and is not yet independently verified against the object-store checksum. Malware scanning, multipart upload and orphan cleanup remain future hardening tasks.
+The API creates organization/project-prefixed object keys, issues five-minute upload URLs and two-minute download URLs, and verifies uploaded object's size, MIME type and tenant/project metadata before storing document metadata and version history. Upload limit: 25 MiB. The upload URL binds the client's SHA-256 digest to the S3 PutObject checksum header; completion verifies the object-store SHA-256 checksum against the recorded digest. Malware scanning, multipart upload and orphan cleanup remain future hardening tasks.
 
 ## AI-agent governance
 
