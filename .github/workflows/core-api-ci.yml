@@ -1,0 +1,50 @@
+name: MYNTI Core API CI
+
+on:
+  push:
+    branches: [main, independent-core-foundation]
+    paths:
+      - "apps/core-api/**"
+      - "apps/control-center/**"
+      - ".github/workflows/core-api-ci.yml"
+  pull_request:
+    paths:
+      - "apps/core-api/**"
+      - ".github/workflows/core-api-ci.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: mynti_core_test
+          POSTGRES_USER: mynti
+          POSTGRES_PASSWORD: mynti_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mynti -d mynti_core_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://mynti:mynti_test_only@localhost:5432/mynti_core_test
+    defaults:
+      run:
+        working-directory: apps/core-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run typecheck
+      - run: npm run db:migrate
+      - run: npm run db:migrate
+      - run: npm run db:verify
+      - run: npm run db:integration
+      - run: npm test
+      - run: node --check ../control-center/app.js
+      - run: npm run build

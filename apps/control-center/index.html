@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>MYNTI Core Control Center</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar"><div><div class="eyebrow">AI VENTURE LAB</div><h1>MYNTI <span>CORE</span></h1></div><div class="status" id="connection">Ei yhdistetty</div></header>
+  <main>
+    <section class="panel connect">
+      <div><h2>Yhteys Core API:in</h2><p>Syötä organisaation tunniste ja OIDC-palveluntarjoajalta saatu access token. Tokenia ei tallenneta selaimen pysyvään muistiin.</p></div>
+      <label>API-osoite<input id="apiBase" placeholder="https://api.example.com" value="http://localhost:3000"></label>
+      <label>Organisaation ID<input id="orgId" placeholder="UUID"></label>
+      <label>OIDC access token<input id="token" type="password" autocomplete="off" placeholder="Bearer token"></label>
+      <button id="connectBtn">Yhdistä ja lataa tiedot</button>
+    </section>
+    <div id="notice" role="status"></div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="overview">Yleiskuva</button><button class="tab" data-tab="approvals">Hyväksynnät</button><button class="tab" data-tab="agents">AI-agentit</button><button class="tab" data-tab="documents">Dokumentit</button>
+    </nav>
+    <section class="view active" id="overview">
+      <div class="stats"><article><small>Projektit</small><strong id="projectCount">—</strong></article><article><small>Avoimet hyväksynnät</small><strong id="approvalCount">—</strong></article><article><small>AI-agentit</small><strong id="agentCount">—</strong></article><article><small>Agenttitehtävät</small><strong id="taskCount">—</strong></article></div>
+      <div class="panel"><div class="section-head"><h2>Viimeisimmät tapahtumat</h2><button class="subtle" id="refreshBtn">Päivitä</button></div><div id="recent" class="rows empty">Yhdistä API nähdäksesi tiedot.</div></div>
+    </section>
+    <section class="view" id="approvals">
+      <div class="panel"><div class="section-head"><h2>Hyväksyntäpyynnöt</h2><button id="approvalRefresh">Päivitä</button></div><div id="approvalList" class="rows empty">Ei tietoja.</div></div>
+    </section>
+    <section class="view" id="agents">
+      <div class="grid">
+        <form class="panel" id="agentForm"><h2>Luo AI-agentti</h2><label>Nimi<input name="name" required maxlength="160"></label><label>Projektin ID (valinnainen)<input name="projectId"></label><label>Sallitut työkalut (pilkuilla)<input name="tools" placeholder="read_documents,summarize"></label><label>Sallitut toiminnot (pilkuilla)<input name="actions" placeholder="read,summarize"></label><label>Tehtävän aikaraja (sekuntia)<input name="duration" type="number" min="1" max="86400" value="900"></label><button>Luo agentti</button><p class="hint">Uusi agentti luodaan oletuksena pois käytöstä.</p></form>
+        <form class="panel" id="taskForm"><h2>Luo agenttitehtävä</h2><label>Agentti<select name="agentId" id="agentSelect" required><option value="">Lataa agentit</option></select></label><label>Projektin ID (valinnainen)<input name="projectId"></label><label>Tehtävän kuvaus<textarea name="scope" rows="3" placeholder="Tehtävän rajattu tavoite"></textarea></label><label>Työkalut (pilkuilla)<input name="tools"></label><label>Toiminnot (pilkuilla)<input name="actions"></label><label>Aikaraja (sekuntia)<input name="duration" type="number" min="1" value="300"></label><button>Luo tehtävä</button></form>
+      </div>
+      <div class="panel"><div class="section-head"><h2>Agentit</h2><button class="subtle" id="agentRefresh">Päivitä</button></div><div id="agentList" class="rows empty">Ei tietoja.</div></div>
+      <div class="panel"><h2>Agenttitehtävät</h2><div id="taskList" class="rows empty">Ei tietoja.</div></div>
+    </section>
+    <section class="view" id="documents">
+      <div class="panel"><div class="section-head"><h2>Dokumentit</h2><button type="button" id="documentRefresh">Päivitä</button></div><div id="documentList" class="rows empty">Ei tietoja.</div></div>
+      <form class="panel" id="uploadForm"><h2>Lataa yksityinen dokumentti</h2><label>Projektin ID<input name="projectId" required></label><label>Dokumentin nimi<input name="title" required maxlength="240"></label><label>Kuvaus<input name="description" maxlength="4000"></label><label>Tiedosto<input name="file" type="file" required></label><button>Lataa turvallisesti</button><p class="hint">Enintään 25 Mt. Tiedosto lähetetään suoraan yksityiseen S3-yhteensopivaan tallennukseen.</p></form>
+    </section>
+    <footer>MYNTI Core • Development preview • Tuotantoon julkaisematon</footer>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body></html>
