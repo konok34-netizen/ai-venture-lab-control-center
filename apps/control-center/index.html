@@ -35,7 +35,7 @@
       <div class="panel"><h2>Agenttitehtävät</h2><div id="taskList" class="rows empty">Ei tietoja.</div></div>
     </section>
     <section class="view" id="documents">
-      <form class="panel" id="uploadForm"><h2>Lataa yksityinen dokumentti</h2><label>Projektin ID<input name="projectId" required></label><label>Dokumentin nimi<input name="title" required maxlength="240"></label><label>Kuvaus<input name="description" maxlength="4000"></label><label>Tiedosto<input name="file" type="file" required></label><button>Lataa turvallisesti</button><p class="hint">Enintään 25 Mt. Tiedosto lähetetään suoraan yksityiseen S3-yhteensopivaan tallennukseen.</p></form>
+      <div class="panel"><div class="section-head"><h2>Dokumentit</h2><button type="button" id="documentRefresh">Päivitä</button></div><div id="documentList" class="rows empty">Ei tietoja.</div></div>\n      <form class="panel" id="uploadForm"><h2>Lataa yksityinen dokumentti</h2><label>Projektin ID<input name="projectId" required></label><label>Dokumentin nimi<input name="title" required maxlength="240"></label><label>Kuvaus<input name="description" maxlength="4000"></label><label>Tiedosto<input name="file" type="file" required></label><button>Lataa turvallisesti</button><p class="hint">Enintään 25 Mt. Tiedosto lähetetään suoraan yksityiseen S3-yhteensopivaan tallennukseen.</p></form>
     </section>
     <footer>MYNTI Core • Development preview • Tuotantoon julkaisematon</footer>
   </main>
