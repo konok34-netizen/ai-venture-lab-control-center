@@ -14,14 +14,28 @@ const oidc = oidcIssuer && oidcAudience && oidcJwksUrl
   ? { issuer: oidcIssuer, audience: oidcAudience, jwksUrl: oidcJwksUrl }
   : undefined;
 
+const storageConfig = process.env.S3_BUCKET && process.env.S3_REGION &&
+  process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY
+  ? {
+      bucket: process.env.S3_BUCKET,
+      region: process.env.S3_REGION,
+      accessKeyId: process.env.S3_ACCESS_KEY_ID,
+      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
+      ...(process.env.S3_ENDPOINT ? { endpoint: process.env.S3_ENDPOINT } : {}),
+      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === "true"
+    }
+  : undefined;
+const storage = storageConfig ? createPrivateStorage(storageConfig) : undefined;
+
 const app = buildApp(
   createDatabaseReadinessCheck(databaseUrl),
   pool && oidc ? { pool, oidc, ...(storage ? { storage } : {}) } : {}
 );
 
-if (pool) {
+if (pool || storage) {
   app.addHook("onClose", async () => {
-    await pool.end();
+    await pool?.end();
+    await storage?.close();
   });
 }
 
