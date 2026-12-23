@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
-import { authenticateActor, requirePermission, type OidcConfig } from "./authz/oidc.js";\nimport type { createPrivateStorage } from "./documents/private-storage.js";
+import { authenticateActor, requirePermission, type OidcConfig } from "./authz/oidc.js";\nimport type { createPrivateStorage } from "./documents/private-storage.js";\nimport { evaluateAgentTask } from "./agents/policy.js";
 
 export type ReadinessCheck = () => Promise<boolean>;
 export type ApiOptions = {
@@ -193,6 +193,221 @@ export function buildApp(
         [actor.organizationId, approval.project_id, actor.userId, approval.id]
       );
       return reply.code(201).send({ approval });
+    });
+
+    app.get("/v1/agents", async (request, reply) => {
+      let actor;
+      try {
+        actor = await authenticateActor(request, pool, oidc);
+        requirePermission(actor, "agent:read");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "unauthorized";
+        return reply.code(message === "forbidden" ? 403 : 401)
+          .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+      }
+      const result = await pool.query(
+        `SELECT id, project_id, name, status, allowed_tools, allowed_actions,
+                max_task_seconds, created_at, updated_at
+         FROM ai_agents WHERE organization_id = $1 ORDER BY created_at DESC`,
+        [actor.organizationId]
+      );
+      return { agents: result.rows };
+    });
+
+    app.post<{
+      Body: { projectId?: string | null; name?: string; allowedTools?: string[]; allowedActions?: string[]; maxTaskSeconds?: number };
+    }>("/v1/agents", async (request, reply) => {
+      let actor;
+      try {
+        actor = await authenticateActor(request, pool, oidc);
+        requirePermission(actor, "agent:manage");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "unauthorized";
+        return reply.code(message === "forbidden" ? 403 : 401)
+          .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+      }
+      const body = request.body ?? {};
+      if (!body.name?.trim() || body.name.length > 160 ||
+          !Array.isArray(body.allowedTools) || !Array.isArray(body.allowedActions) ||
+          body.allowedTools.length > 50 || body.allowedActions.length > 50 ||
+          !Number.isInteger(body.maxTaskSeconds ?? 900) ||
+          (body.maxTaskSeconds ?? 900) < 1 || (body.maxTaskSeconds ?? 900) > 86400) {
+        return reply.code(400).send({ error: "invalid_agent" });
+      }
+      if (body.projectId) {
+        const membership = await pool.query(
+          `SELECT 1 FROM project_memberships
+           WHERE organization_id = $1 AND project_id = $2 AND user_id = $3 AND status = 'active'`,
+          [actor.organizationId, body.projectId, actor.userId]
+        );
+        if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
+      }
+      const result = await pool.query(
+        `INSERT INTO ai_agents
+         (organization_id, project_id, name, status, allowed_tools, allowed_actions, max_task_seconds, created_by_user_id)
+         VALUES ($1,$2,$3,'disabled',$4,$5,$6,$7)
+         RETURNING id, project_id, name, status, allowed_tools, allowed_actions, max_task_seconds, created_at`,
+        [actor.organizationId, body.projectId ?? null, body.name.trim(),
+         body.allowedTools, body.allowedActions, body.maxTaskSeconds ?? 900, actor.userId]
+      );
+      await pool.query(
+        `INSERT INTO audit_events (organization_id, project_id, actor_user_id, action, resource_type, resource_id, outcome)
+         VALUES ($1,$2,$3,'agent:create','ai_agent',$4,'success')`,
+        [actor.organizationId, body.projectId ?? null, actor.userId, result.rows[0].id]
+      );
+      return reply.code(201).send({ agent: result.rows[0] });
+    });
+
+    app.post<{ Params: { agentId: string }; Body: { projectId?: string | null; taskScope?: Record<string, unknown>; requestedTools?: string[]; requestedActions?: string[]; requestedDurationSeconds?: number; title?: string } }>(
+      "/v1/agents/:agentId/tasks", async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "agent:task:create");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const body = request.body ?? {};
+        const agentResult = await pool.query(
+          `SELECT id, organization_id, project_id, status, allowed_tools, allowed_actions, max_task_seconds
+           FROM ai_agents WHERE id = $1 AND organization_id = $2`,
+          [request.params.agentId, actor.organizationId]
+        );
+        const agent = agentResult.rows[0];
+        if (!agent) return reply.code(404).send({ error: "agent_not_found" });
+        const projectId = body.projectId ?? agent.project_id;
+        const requestedTools = body.requestedTools ?? [];
+        const requestedActions = body.requestedActions ?? [];
+        if (!Array.isArray(requestedTools) || !Array.isArray(requestedActions) ||
+            requestedTools.length > 50 || requestedActions.length > 50) {
+          return reply.code(400).send({ error: "invalid_task" });
+        }
+        if (projectId) {
+          const membership = await pool.query(
+            `SELECT 1 FROM project_memberships WHERE organization_id = $1
+             AND project_id = $2 AND user_id = $3 AND status = 'active'`,
+            [actor.organizationId, projectId, actor.userId]
+          );
+          if (!membership.rowCount) return reply.code(404).send({ error: "project_not_found" });
+        }
+        const policy = evaluateAgentTask({
+          status: agent.status, organizationId: agent.organization_id, projectId: agent.project_id,
+          allowedTools: agent.allowed_tools, allowedActions: agent.allowed_actions,
+          maxTaskSeconds: agent.max_task_seconds
+        }, {
+          organizationId: actor.organizationId, projectId,
+          requestedTools, requestedActions,
+          requestedDurationSeconds: body.requestedDurationSeconds ?? 300
+        });
+        if (!policy.allowed) return reply.code(403).send({ error: policy.reason });
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          const inserted = await client.query(
+            `INSERT INTO ai_agent_tasks
+             (organization_id, project_id, agent_id, requested_by_user_id, task_scope, requested_actions, status)
+             VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING id, status, created_at`,
+            [actor.organizationId, projectId, agent.id, actor.userId,
+             JSON.stringify(body.taskScope ?? {}), requestedActions,
+             policy.requiresApproval ? "awaiting_approval" : "queued"]
+          );
+          let approval = null;
+          if (policy.requiresApproval) {
+            const approvalResult = await client.query(
+              `INSERT INTO approval_requests
+               (organization_id, project_id, request_type, subject_type, subject_id, title, details, requested_by_user_id)
+               VALUES ($1,$2,'agent_restricted_action','ai_agent_task',$3,$4,$5::jsonb,$6)
+               RETURNING id, status, title`,
+              [actor.organizationId, projectId, inserted.rows[0].id,
+               body.title?.trim().slice(0, 240) || "AI-agentin rajoitettu toiminto",
+               JSON.stringify({ agentId: agent.id, actions: policy.restrictedActions }), actor.userId]
+            );
+            approval = approvalResult.rows[0];
+            await client.query(
+              "UPDATE ai_agent_tasks SET approval_request_id = $1 WHERE id = $2",
+              [approval.id, inserted.rows[0].id]
+            );
+          }
+          await client.query(
+            `INSERT INTO ai_agent_task_events (task_id, event_type, outcome, details)
+             VALUES ($1,'task_created','success',$2::jsonb)`,
+            [inserted.rows[0].id, JSON.stringify({ requiresApproval: policy.requiresApproval })]
+          );
+          await client.query(
+            `INSERT INTO audit_events (organization_id, project_id, actor_user_id, action, resource_type, resource_id, outcome)
+             VALUES ($1,$2,$3,'agent:task:create','ai_agent_task',$4,'success')`,
+            [actor.organizationId, projectId, actor.userId, inserted.rows[0].id]
+          );
+          await client.query("COMMIT");
+          return reply.code(201).send({ task: inserted.rows[0], approval });
+        } catch (error) {
+          await client.query("ROLLBACK");
+          request.log.error(error);
+          return reply.code(500).send({ error: "agent_task_create_failed" });
+        } finally {
+          client.release();
+        }
+      }
+    );
+
+    app.post<{ Params: { taskId: string } }>("/v1/agent-tasks/:taskId/start", async (request, reply) => {
+      let actor;
+      try {
+        actor = await authenticateActor(request, pool, oidc);
+        requirePermission(actor, "agent:task:execute");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "unauthorized";
+        return reply.code(message === "forbidden" ? 403 : 401)
+          .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+      }
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const locked = await client.query(
+          `SELECT t.id, t.status, t.approval_request_id, a.status AS agent_status
+           FROM ai_agent_tasks t JOIN ai_agents a ON a.id = t.agent_id
+           WHERE t.id = $1 AND t.organization_id = $2 FOR UPDATE OF t`,
+          [request.params.taskId, actor.organizationId]
+        );
+        const task = locked.rows[0];
+        if (!task) {
+          await client.query("ROLLBACK");
+          return reply.code(404).send({ error: "task_not_found" });
+        }
+        if (task.agent_status !== "active" || task.status !== "queued") {
+          await client.query("ROLLBACK");
+          return reply.code(409).send({ error: "task_not_executable" });
+        }
+        if (task.approval_request_id) {
+          const approval = await client.query(
+            "SELECT status FROM approval_requests WHERE id = $1 AND organization_id = $2",
+            [task.approval_request_id, actor.organizationId]
+          );
+          if (approval.rows[0]?.status !== "approved") {
+            await client.query("ROLLBACK");
+            return reply.code(403).send({ error: "approval_required" });
+          }
+        }
+        const updated = await client.query(
+          "UPDATE ai_agent_tasks SET status = 'running', started_at = now() WHERE id = $1 RETURNING id, status, started_at",
+          [task.id]
+        );
+        await client.query(
+          `INSERT INTO ai_agent_task_events (task_id, event_type, outcome)
+           VALUES ($1,'task_started','success')`,
+          [task.id]
+        );
+        await client.query("COMMIT");
+        return { task: updated.rows[0] };
+      } catch (error) {
+        await client.query("ROLLBACK");
+        request.log.error(error);
+        return reply.code(500).send({ error: "agent_task_start_failed" });
+      } finally {
+        client.release();
+      }
     });
 
     if (options.storage) {
