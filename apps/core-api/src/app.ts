@@ -294,8 +294,14 @@ export function buildApp(
         const updated = await pool.query(
           `UPDATE ai_agents SET status = $1, updated_at = now()
            WHERE id = $2 AND organization_id = $3
+             AND (project_id IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships pm
+               WHERE pm.project_id = ai_agents.project_id
+                 AND pm.organization_id = ai_agents.organization_id
+                 AND pm.user_id = $4 AND pm.status = 'active'
+             ))
            RETURNING id, status, updated_at`,
-          [status, request.params.agentId, actor.organizationId]
+          [status, request.params.agentId, actor.organizationId, actor.userId]
         );
         if (!updated.rowCount) return reply.code(404).send({ error: "agent_not_found" });
         await pool.query(
