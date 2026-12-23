@@ -158,6 +158,6 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER audit_events_no_update
-BEFORE UPDATE OR DELETE ON audit_events
-FOR EACH ROW EXECUTE FUNCTION prevent_audit_event_mutation();
+CREATE TRIGGER audit_events_no_mutation
+BEFORE UPDATE OR DELETE OR TRUNCATE ON audit_events
+FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_event_mutation();
