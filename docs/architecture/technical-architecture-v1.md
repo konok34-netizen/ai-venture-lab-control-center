@@ -180,4 +180,14 @@ The following must be selected or verified during implementation:
 - secrets management;
 - audit retention and access policy.
 
+## 14. Corporate project naming policy
+
+All current and future projects must use the owner-approved canonical naming format:
+
+`MYNTI NOVA CORP — <PROJECT TYPE> — <PROJECT NAME>`
+
+The type descriptor identifies the project category (for example AI, APP, WEB, SYSTEMS, PLATFORM, R&D, ROBOTICS, DEVICES, CLOUD, or DATA). AI agents and project workflows must use this canonical name in project records, tasks, documents, reports, dashboards, and approvals. Preserve stable project IDs and legacy names as aliases when migrating existing projects.
+
+The full governing policy, examples, AI central-memory instructions, and implementation status are maintained in [MYNTI NOVA CORP — Project Naming Standard 001](mynti-nova-corp-project-naming-standard-001.md). This policy document is a durable knowledge source; it does not claim that runtime persistent agent memory or server-side naming validation is already implemented.
+
 This document is an architecture baseline. It does not assert that any listed control is already implemented or independently verified.
