@@ -14,6 +14,22 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: mynti_core_test
+          POSTGRES_USER: mynti
+          POSTGRES_PASSWORD: mynti_test_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mynti -d mynti_core_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://mynti:mynti_test_only@localhost:5432/mynti_core_test
     defaults:
       run:
         working-directory: apps/core-api
@@ -24,5 +40,8 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
+      - run: npm run db:migrate
+      - run: npm run db:migrate
+      - run: npm run db:verify
       - run: npm test
       - run: npm run build
