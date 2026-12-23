@@ -1,0 +1,61 @@
+name: MYNTI NOVA CORP AUTH0 WORKLOAD FEDERATION TEST
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  exchange-token:
+    name: Exchange GitHub OIDC token for Auth0 access token
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate required configuration
+        env:
+          AUTH0_CLIENT_ID: ${{ vars.AUTH0_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${AUTH0_CLIENT_ID}" ]; then
+            echo "::error::Set the repository Actions variable AUTH0_CLIENT_ID to the Workload Federation application's Client ID."
+            exit 1
+          fi
+
+      - name: Request GitHub OIDC token and exchange it with Auth0
+        env:
+          AUTH0_DOMAIN: mynti-nova-dev.eu.auth0.com
+          AUTH0_CLIENT_ID: ${{ vars.AUTH0_CLIENT_ID }}
+          API_AUDIENCE: https://api.myntinovacorp.com
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+
+          oidc_response="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https%3A%2F%2F${AUTH0_DOMAIN}%2F")"
+          platform_token="$(jq -er '.value' <<< "${oidc_response}")"
+
+          token_response="$(curl --fail-with-body --silent --show-error \
+            -X POST "https://${AUTH0_DOMAIN}/oauth/token" \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            --data-urlencode "grant_type=client_credentials" \
+            --data-urlencode "client_id=${AUTH0_CLIENT_ID}" \
+            --data-urlencode "audience=${API_AUDIENCE}" \
+            --data-urlencode "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
+            --data-urlencode "client_assertion=${platform_token}")"
+
+          access_token="$(jq -er '.access_token' <<< "${token_response}")"
+          token_type="$(jq -er '.token_type' <<< "${token_response}")"
+          expires_in="$(jq -er '.expires_in' <<< "${token_response}")"
+
+          if [ "${token_type}" != "Bearer" ] || [ -z "${access_token}" ]; then
+            echo "::error::Auth0 did not return a valid Bearer access token."
+            exit 1
+          fi
+
+          echo "Auth0 Workload Federation token exchange succeeded."
+          echo "Token type: ${token_type}"
+          echo "Expires in: ${expires_in} seconds"
+          echo "Access token value was not printed."
