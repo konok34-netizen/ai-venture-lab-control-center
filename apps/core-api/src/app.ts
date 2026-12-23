@@ -8,6 +8,7 @@ export type ReadinessCheck = () => Promise<boolean>;
 export type ApiOptions = {
   pool?: Pool;
   oidc?: OidcConfig;
+  storage?: ReturnType<typeof createPrivateStorage>;
 };
 
 export function buildApp(
