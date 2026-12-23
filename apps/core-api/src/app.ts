@@ -195,6 +195,120 @@ export function buildApp(
       return reply.code(201).send({ approval });
     });
 
+    app.get<{ Querystring: { status?: string; limit?: string; offset?: string } }>(
+      "/v1/approvals",
+      async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "approval:read");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const limit = Math.min(Math.max(Number(request.query.limit ?? 50), 1), 100);
+        const offset = Math.max(Number(request.query.offset ?? 0), 0);
+        const status = request.query.status;
+        if (status && !["pending", "approved", "rejected", "cancelled", "expired"].includes(status)) {
+          return reply.code(400).send({ error: "invalid_status" });
+        }
+        const result = await pool.query(
+          `SELECT id, project_id, request_type, subject_type, subject_id, title,
+                  details, status, requested_by_user_id, decided_by_user_id,
+                  due_at, decided_at, created_at, updated_at
+           FROM approval_requests
+           WHERE organization_id = $1 AND ($2::text IS NULL OR status = $2)
+           ORDER BY created_at DESC LIMIT $3 OFFSET $4`,
+          [actor.organizationId, status ?? null, limit, offset]
+        );
+        return { approvals: result.rows, pagination: { limit, offset } };
+      }
+    );
+
+    app.get<{ Params: { approvalId: string } }>(
+      "/v1/approvals/:approvalId",
+      async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "approval:read");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const result = await pool.query(
+          `SELECT a.*, COALESCE(
+             jsonb_agg(jsonb_build_object(
+               'id', d.id, 'decision', d.decision, 'comment', d.comment,
+               'decidedByUserId', d.decided_by_user_id, 'createdAt', d.created_at
+             )) FILTER (WHERE d.id IS NOT NULL), '[]'::jsonb
+           ) AS decisions
+           FROM approval_requests a
+           LEFT JOIN approval_decisions d ON d.approval_request_id = a.id
+           WHERE a.id = $1 AND a.organization_id = $2
+           GROUP BY a.id`,
+          [request.params.approvalId, actor.organizationId]
+        );
+        if (!result.rowCount) return reply.code(404).send({ error: "approval_not_found" });
+        return { approval: result.rows[0] };
+      }
+    );
+
+    app.post<{ Params: { approvalId: string }; Body: { comment?: string } }>(
+      "/v1/approvals/:approvalId/cancel",
+      async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "approval:cancel");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          const locked = await client.query(
+            `SELECT id, project_id, status FROM approval_requests
+             WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
+            [request.params.approvalId, actor.organizationId]
+          );
+          const current = locked.rows[0];
+          if (!current) {
+            await client.query("ROLLBACK");
+            return reply.code(404).send({ error: "approval_not_found" });
+          }
+          if (current.status !== "pending") {
+            await client.query("ROLLBACK");
+            return reply.code(409).send({ error: "approval_not_pending" });
+          }
+          const updated = await client.query(
+            `UPDATE approval_requests SET status = 'cancelled', updated_at = now()
+             WHERE id = $1 RETURNING id, status, updated_at`,
+            [current.id]
+          );
+          await client.query(
+            `INSERT INTO audit_events
+             (organization_id, project_id, actor_user_id, action, resource_type, resource_id, outcome, metadata)
+             VALUES ($1, $2, $3, 'approval:cancel', 'approval_request', $4, 'success', $5::jsonb)`,
+            [actor.organizationId, current.project_id, actor.userId, current.id,
+             JSON.stringify({ comment: request.body?.comment?.slice(0, 1000) ?? "" })]
+          );
+          await client.query("COMMIT");
+          return { approval: updated.rows[0] };
+        } catch (error) {
+          await client.query("ROLLBACK");
+          request.log.error(error);
+          return reply.code(500).send({ error: "approval_cancel_failed" });
+        } finally {
+          client.release();
+        }
+      }
+    );
+
     app.post<{ Params: { approvalId: string }; Body: { decision?: "approved" | "rejected"; comment?: string } }>(
       "/v1/approvals/:approvalId/decision",
       async (request, reply) => {
