@@ -24,7 +24,7 @@ Railway Core API variables currently include DATABASE_URL, WEB_ORIGIN and S3 set
 
 ### P0 — Database backup and restore are not ready
 
-The Railway Postgres service has no backups and no backup schedule. Manual backups/schedules are unavailable on the current Railway workspace plan. No production migration may proceed without a tested off-platform backup/export and restore procedure, protected backup storage, retention policy and a successful restore rehearsal.
+The Railway Postgres service has no backups and no backup schedule. Manual backups/schedules are unavailable on the current Railway workspace plan. PR #6 adds an off-platform logical backup and restore runbook, but no backup has been created and no restore rehearsal has been performed. No production migration may proceed until a protected backup/export, retention policy and successful restore rehearsal are evidenced.
 
 ### P0 — The live Railway source is not the reviewed release branch
 
@@ -36,7 +36,9 @@ The Railway database has no application tables (reported user table bytes: 0). T
 
 ### P1 — Tenant isolation needs database-level defense in depth
 
-Authorization is primarily enforced in API queries and membership checks. PostgreSQL row-level security is not configured. Several relationships rely on application-level checks rather than composite foreign keys or constraints (for example creator/requester/decider membership scope, project-to-audit organization scope, approval-to-agent-task scope, and role changes after membership creation). Design and test a tenant-isolation hardening migration before production data is introduced.
+PR #6 adds migration 005 to enforce creator/requester/decider membership scope, project-to-audit organization scope, approval-to-agent-task organization scope, and prevents changing an assigned role's tenant/system scope. It also restricts project-scoped agent, task and approval reads/actions to active project members. These changes remain unmerged and must pass CI and review.
+
+PostgreSQL row-level security is not configured. RLS requires the API to set transaction-scoped tenant context on every database transaction and use a restricted non-owner application role; enabling policies before this is implemented would break legitimate access or create a false sense of isolation. Implement and test this as a separate release gate before production data is introduced.
 
 ### P1 — Agent task authorization and audit coverage need another pass
 
