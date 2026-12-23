@@ -791,6 +791,17 @@ export function buildApp(
             [current.id]
           );
           await client.query(
+            `INSERT INTO approval_decisions
+             (approval_request_id, decision, decided_by_user_id, comment)
+             VALUES ($1,'cancelled',$2,$3)`,
+            [current.id, actor.userId, request.body?.comment?.slice(0, 4000) ?? ""]
+          );
+          await client.query(
+            `UPDATE ai_agent_tasks SET status = 'cancelled', completed_at = now()
+             WHERE approval_request_id = $1 AND status = 'awaiting_approval'`,
+            [current.id]
+          );
+          await client.query(
             `INSERT INTO audit_events
              (organization_id, project_id, actor_user_id, action, resource_type, resource_id, outcome, metadata)
              VALUES ($1, $2, $3, 'approval:cancel', 'approval_request', $4, 'success', $5::jsonb)`,
