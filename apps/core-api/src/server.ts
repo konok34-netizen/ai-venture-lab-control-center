@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { buildApp, createDatabaseReadinessCheck } from "./app.js";
+import { buildApp } from "./app.js";
 import { createPrivateStorage } from "./documents/private-storage.js";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -27,8 +27,29 @@ const storageConfig = process.env.S3_BUCKET && process.env.S3_REGION &&
   : undefined;
 const storage = storageConfig ? createPrivateStorage(storageConfig) : undefined;
 
+const requiredMigrations = [
+  "001_identity_organizations.sql",
+  "002_projects_documents_approvals_audit.sql",
+  "003_external_identity.sql",
+  "004_ai_agent_governance.sql"
+];
+
 const app = buildApp(
-  createDatabaseReadinessCheck(databaseUrl),
+  async () => {
+    // A reachable database alone is not enough: without OIDC the protected
+    // routes are not registered, and without the schema the API cannot serve.
+    if (!pool || !oidc) return false;
+    try {
+      const result = await pool.query<{ applied: string[] }>(
+        "SELECT array_agg(name ORDER BY name) AS applied FROM schema_migrations WHERE name = ANY($1::text[])",
+        [requiredMigrations]
+      );
+      const applied = result.rows[0]?.applied ?? [];
+      return requiredMigrations.every(name => applied.includes(name));
+    } catch {
+      return false;
+    }
+  },
   pool && oidc ? { pool, oidc, ...(storage ? { storage } : {}), ...(process.env.WEB_ORIGIN ? { webOrigin: process.env.WEB_ORIGIN } : {}) } : {}
 );
 
