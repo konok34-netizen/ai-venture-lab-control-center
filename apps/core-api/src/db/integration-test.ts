@@ -148,10 +148,47 @@ try {
   await client.query("RELEASE SAVEPOINT agent_scope_check");
   assert(crossTenantAgentRejected, "Cross-tenant agent task creation was not rejected");
 
+  const documentId = (await client.query(
+    `INSERT INTO documents
+     (organization_id, project_id, title, storage_key, mime_type, size_bytes, checksum_sha256, created_by_user_id)
+     VALUES ($1,$2,'Integration document','integration/key','application/pdf',10,$3,$4)
+     RETURNING id`,
+    [orgA, projectId, "a".repeat(64), userA]
+  )).rows[0].id as string;
+  let versionCreatorRejected = false;
+  await client.query("SAVEPOINT version_creator_scope_check");
+  try {
+    await client.query(
+      `INSERT INTO document_versions
+       (organization_id, project_id, document_id, version_number, storage_key, mime_type, size_bytes, checksum_sha256, created_by_user_id)
+       VALUES ($1,$2,$3,2,'integration/key-v2','application/pdf',10,$4,$5)`,
+      [orgA, projectId, documentId, "b".repeat(64), userB]
+    );
+  } catch {
+    versionCreatorRejected = true;
+    await client.query("ROLLBACK TO SAVEPOINT version_creator_scope_check");
+  }
+  await client.query("RELEASE SAVEPOINT version_creator_scope_check");
+  assert(versionCreatorRejected, "Cross-project document version creator was not rejected");
+
   const auditId = (await client.query(
     "INSERT INTO audit_events (organization_id,actor_user_id,action,resource_type,outcome) VALUES ($1,$2,'integration:test','integration','success') RETURNING id",
     [orgA,userA]
   )).rows[0].id as string;
+  let auditActorScopeRejected = false;
+  await client.query("SAVEPOINT audit_actor_scope_check");
+  try {
+    await client.query(
+      "INSERT INTO audit_events (organization_id,actor_user_id,action,resource_type,outcome) VALUES ($1,$2,'bad:actor','test','success')",
+      [orgB,userA]
+    );
+  } catch {
+    auditActorScopeRejected = true;
+    await client.query("ROLLBACK TO SAVEPOINT audit_actor_scope_check");
+  }
+  await client.query("RELEASE SAVEPOINT audit_actor_scope_check");
+  assert(auditActorScopeRejected, "Cross-tenant audit actor was not rejected");
+
   let auditProtected = false;
   await client.query("SAVEPOINT audit_immutability_check");
   try {
