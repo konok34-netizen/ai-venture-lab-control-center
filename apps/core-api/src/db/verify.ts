@@ -12,7 +12,8 @@ try {
     "001_identity_organizations.sql",
     "002_projects_documents_approvals_audit.sql",
     "003_external_identity.sql",
-    "004_ai_agent_governance.sql"
+    "004_ai_agent_governance.sql",
+    "005_tenant_integrity_constraints.sql"
   ];
   const applied = migrations.rows.map(row => row.name);
   for (const name of expectedMigrations) {
@@ -39,7 +40,7 @@ try {
      WHERE trigger_schema = 'public'`
   );
   const triggerNames = new Set(triggers.rows.map(row => row.trigger_name));
-  for (const trigger of ["organization_membership_role_scope", "audit_events_no_mutation"]) {
+  for (const trigger of ["organization_membership_role_scope", "audit_events_no_mutation", "roles_scope_immutable_when_assigned"]) {
     if (!triggerNames.has(trigger)) throw new Error(`Missing required trigger: ${trigger}`);
   }
 
