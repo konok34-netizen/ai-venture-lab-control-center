@@ -30,7 +30,7 @@ The API listens on port 3000 by default.
 
 ## Identity and authorization foundation
 
-Migration 001 defines users, organizations, roles, and organization memberships. It includes status constraints, tenant membership uniqueness, and a database trigger preventing an organization membership from using another tenant's role.
+Migration 001 defines users, organizations, roles, and organization memberships. It includes status constraints, tenant membership uniqueness, and a database trigger preventing an organization membership from using another tenant's role. Migration 002 adds tenant-scoped projects and project memberships, document metadata/version pointers, generic approval requests and decision history, and append-only audit events. File bytes are deliberately not stored in PostgreSQL; private object storage and authorization are still future work.
 
 The pure authorization policy in src/authz/policy.ts is a tested policy primitive. It is not yet wired to HTTP routes or a trusted authentication provider. Do not treat it as complete access control until the server obtains actor identity from verified sessions and loads all policy inputs from trusted database records.
 
@@ -43,6 +43,9 @@ The pure authorization policy in src/authz/policy.ts is a tested policy primitiv
 ## Security boundaries
 
 - No user-facing business endpoints are exposed.
+- Migrations 001 and 002 are source files only; they have not been applied to a live database.
+- Project/document/approval scope must be validated by trusted server code; database foreign keys provide additional consistency but do not replace authorization.
+- Audit events reject UPDATE and DELETE at the database layer, but application code must emit success, denied, and error events.
 - No credentials or real user data are included.
 - The browser must never connect directly to PostgreSQL.
 - Apply migrations only to isolated development/test databases until reviewed.
