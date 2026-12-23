@@ -258,6 +258,58 @@ export function buildApp(
       return reply.code(201).send({ agent: result.rows[0] });
     });
 
+    app.patch<{ Params: { agentId: string }; Body: { status?: "active" | "disabled" | "suspended" | "retired" } }>(
+      "/v1/agents/:agentId", async (request, reply) => {
+        let actor;
+        try {
+          actor = await authenticateActor(request, pool, oidc);
+          requirePermission(actor, "agent:manage");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "unauthorized";
+          return reply.code(message === "forbidden" ? 403 : 401)
+            .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+        }
+        const status = request.body?.status;
+        if (!status || !["active", "disabled", "suspended", "retired"].includes(status)) {
+          return reply.code(400).send({ error: "invalid_agent_status" });
+        }
+        const updated = await pool.query(
+          `UPDATE ai_agents SET status = $1, updated_at = now()
+           WHERE id = $2 AND organization_id = $3
+           RETURNING id, status, updated_at`,
+          [status, request.params.agentId, actor.organizationId]
+        );
+        if (!updated.rowCount) return reply.code(404).send({ error: "agent_not_found" });
+        await pool.query(
+          `INSERT INTO audit_events (organization_id, actor_user_id, action, resource_type, resource_id, outcome)
+           VALUES ($1,$2,'agent:status:update','ai_agent',$3,'success')`,
+          [actor.organizationId, actor.userId, request.params.agentId]
+        );
+        return { agent: updated.rows[0] };
+      }
+    );
+
+    app.get("/v1/agent-tasks", async (request, reply) => {
+      let actor;
+      try {
+        actor = await authenticateActor(request, pool, oidc);
+        requirePermission(actor, "agent:task:read");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "unauthorized";
+        return reply.code(message === "forbidden" ? 403 : 401)
+          .send({ error: message === "forbidden" ? "forbidden" : "unauthorized" });
+      }
+      const result = await pool.query(
+        `SELECT t.id, t.project_id, t.agent_id, a.name AS agent_name,
+                t.task_scope, t.requested_actions, t.status, t.approval_request_id,
+                t.created_at, t.started_at, t.completed_at
+         FROM ai_agent_tasks t JOIN ai_agents a ON a.id = t.agent_id
+         WHERE t.organization_id = $1 ORDER BY t.created_at DESC LIMIT 100`,
+        [actor.organizationId]
+      );
+      return { tasks: result.rows };
+    });
+
     app.post<{ Params: { agentId: string }; Body: { projectId?: string | null; taskScope?: Record<string, unknown>; requestedTools?: string[]; requestedActions?: string[]; requestedDurationSeconds?: number; title?: string } }>(
       "/v1/agents/:agentId/tasks", async (request, reply) => {
         let actor;
@@ -717,6 +769,25 @@ export function buildApp(
              VALUES ($1, $2, $3, $4)`,
             [current.id, decision, actor.userId, comment]
           );
+          if (decision === "approved") {
+            await client.query(
+              `UPDATE ai_agent_tasks SET status = 'queued'
+               WHERE approval_request_id = $1 AND status = 'awaiting_approval'`,
+              [current.id]
+            );
+            await client.query(
+              `INSERT INTO ai_agent_task_events (task_id, event_type, outcome, details)
+               SELECT id, 'approval_granted', 'success', jsonb_build_object('approvalId', $2::text)
+               FROM ai_agent_tasks WHERE approval_request_id = $2`,
+              [current.id, current.id]
+            );
+          } else {
+            await client.query(
+              `UPDATE ai_agent_tasks SET status = 'cancelled', completed_at = now()
+               WHERE approval_request_id = $1 AND status = 'awaiting_approval'`,
+              [current.id]
+            );
+          }
           await client.query(
             `INSERT INTO audit_events
              (organization_id, project_id, actor_user_id, action, resource_type, resource_id, outcome)
