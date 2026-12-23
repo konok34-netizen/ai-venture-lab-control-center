@@ -23,6 +23,12 @@ ALTER TABLE documents
   REFERENCES project_memberships(user_id, project_id, organization_id)
   ON DELETE RESTRICT;
 
+ALTER TABLE document_versions
+  ADD CONSTRAINT document_versions_creator_project_membership_fk
+  FOREIGN KEY (created_by_user_id, project_id, organization_id)
+  REFERENCES project_memberships(user_id, project_id, organization_id)
+  ON DELETE RESTRICT;
+
 ALTER TABLE approval_requests
   ADD CONSTRAINT approval_requests_requester_membership_fk
   FOREIGN KEY (requested_by_user_id, organization_id)
@@ -37,7 +43,11 @@ ALTER TABLE audit_events
   ADD CONSTRAINT audit_events_project_org_fk
   FOREIGN KEY (project_id, organization_id)
   REFERENCES projects(id, organization_id)
-  ON DELETE SET NULL;
+  ON DELETE SET NULL,
+  ADD CONSTRAINT audit_events_actor_org_fk
+  FOREIGN KEY (actor_user_id, organization_id)
+  REFERENCES organization_memberships(user_id, organization_id)
+  ON DELETE RESTRICT;
 
 ALTER TABLE ai_agents
   ADD CONSTRAINT ai_agents_creator_membership_fk
