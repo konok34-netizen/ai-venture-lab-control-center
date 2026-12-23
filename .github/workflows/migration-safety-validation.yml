@@ -1,6 +1,9 @@
 name: Migration Safety Validation
 
 on:
+  push:
+    branches:
+      - migration-safety-validation
   pull_request:
     paths:
       - "apps/core-api/migrations/**"
