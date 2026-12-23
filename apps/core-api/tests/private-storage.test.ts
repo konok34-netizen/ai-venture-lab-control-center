@@ -42,6 +42,13 @@ describe("private document storage adapter", () => {
     expect(mocks.getSignedUrl).toHaveBeenCalledWith(
       expect.anything(), expect.anything(), { expiresIn: 300 }
     );
+    expect((mocks.getSignedUrl.mock.calls[0][1] as { input: Record<string, unknown> }).input)
+      .toMatchObject({
+        Bucket: "private-documents",
+        ContentType: "application/pdf",
+        ChecksumSHA256: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        Metadata: { organizationid: "org-1", projectid: "project-1" }
+      });
   });
 
   it("rejects unsupported MIME types and files above 25 MiB", async () => {
