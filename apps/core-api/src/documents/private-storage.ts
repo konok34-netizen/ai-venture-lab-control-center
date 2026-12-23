@@ -14,7 +14,7 @@ export type PrivateStorageConfig = {
 export function createPrivateStorage(config: PrivateStorageConfig) {
   const client = new S3Client({
     region: config.region,
-    endpoint: config.endpoint,
+    ...(config.endpoint ? { endpoint: config.endpoint } : {}),
     forcePathStyle: config.forcePathStyle ?? Boolean(config.endpoint),
     credentials: {
       accessKeyId: config.accessKeyId,
