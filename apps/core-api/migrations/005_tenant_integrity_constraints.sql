@@ -43,7 +43,7 @@ ALTER TABLE audit_events
   ADD CONSTRAINT audit_events_project_org_fk
   FOREIGN KEY (project_id, organization_id)
   REFERENCES projects(id, organization_id)
-  ON DELETE SET NULL,
+  ON DELETE SET NULL (project_id),
   ADD CONSTRAINT audit_events_actor_org_fk
   FOREIGN KEY (actor_user_id, organization_id)
   REFERENCES organization_memberships(user_id, organization_id)
