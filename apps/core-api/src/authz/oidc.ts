@@ -19,7 +19,12 @@ const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 function getJwks(url: string) {
   let keys = jwksCache.get(url);
   if (!keys) {
-    keys = createRemoteJWKSet(new URL(url));
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" &&
+        !(parsed.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname))) {
+      throw new Error("invalid_jwks_url");
+    }
+    keys = createRemoteJWKSet(parsed, { timeoutDuration: 5_000, cooldownDuration: 30_000 });
     jwksCache.set(url, keys);
   }
   return keys;
@@ -32,21 +37,30 @@ export async function authenticateActor(
 ): Promise<AuthenticatedActor> {
   const authorization = request.headers.authorization;
   const token = authorization?.startsWith("Bearer ")
-    ? authorization.slice(7)
+    ? authorization.slice(7).trim()
     : undefined;
   const organizationId = request.headers["x-organization-id"];
 
-  if (!token || typeof organizationId !== "string" || !organizationId) {
+  if (!token || token.length > 16_384 || typeof organizationId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(organizationId)) {
     throw new Error("unauthorized");
   }
 
   let subject: string;
   try {
+    const issuer = new URL(config.issuer);
+    if (issuer.protocol !== "https:" &&
+        !(issuer.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(issuer.hostname))) {
+      throw new Error("invalid_issuer");
+    }
+    if (!config.audience.trim()) throw new Error("invalid_audience");
     const verified = await jwtVerify(token, getJwks(config.jwksUrl), {
       issuer: config.issuer,
-      audience: config.audience
+      audience: config.audience,
+      algorithms: ["RS256", "RS384", "RS512", "ES256", "ES384"]
     });
-    if (typeof verified.payload.sub !== "string" || !verified.payload.sub) {
+    if (typeof verified.payload.sub !== "string" || !verified.payload.sub ||
+        verified.payload.sub.length > 255) {
       throw new Error("missing_subject");
     }
     subject = verified.payload.sub;
