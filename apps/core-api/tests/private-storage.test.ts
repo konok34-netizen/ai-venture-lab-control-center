@@ -48,14 +48,14 @@ describe("private document storage adapter", () => {
       region: "eu-north-1", bucket: "private-documents",
       accessKeyId: "test-key", secretAccessKey: "test-secret"
     });
-    await expect(storage.createUploadUrl({
+    expect(() => storage.createUploadUrl({
       organizationId: "org-1", projectId: "project-1",
       mimeType: "not a mime type", sizeBytes: 10
-    })).rejects.toThrow("invalid_mime_type");
-    await expect(storage.createUploadUrl({
+    })).toThrow("invalid_mime_type");
+    expect(() => storage.createUploadUrl({
       organizationId: "org-1", projectId: "project-1",
       mimeType: "application/pdf", sizeBytes: 25 * 1024 * 1024 + 1
-    })).rejects.toThrow("file_size_out_of_range");
+    })).toThrow("file_size_out_of_range");
   });
 
   it("inspects object metadata and refuses unsafe download keys", async () => {
@@ -72,6 +72,6 @@ describe("private document storage adapter", () => {
         sizeBytes: 42, mimeType: "application/pdf",
         metadata: { organizationid: "org-1", projectid: "project-1" }
       });
-    await expect(storage.createDownloadUrl({ key: "../secret" })).rejects.toThrow("invalid_storage_key");
+    expect(() => storage.createDownloadUrl({ key: "../secret" })).toThrow("invalid_storage_key");
   });
 });
