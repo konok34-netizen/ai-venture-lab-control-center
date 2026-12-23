@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import { buildApp } from "./app.js";
 import { createPrivateStorage } from "./documents/private-storage.js";
 import { createOidcProviderConfig, type IdentityProvider } from "./authz/provider-config.js";
+import type { OidcConfig } from "./authz/oidc.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "0.0.0.0";
@@ -20,7 +21,7 @@ function isSecureServiceUrl(value: string | undefined): boolean {
 }
 
 const provider = (process.env.OIDC_PROVIDER ?? "entra") as IdentityProvider;
-let oidc;
+let oidc: OidcConfig | undefined;
 try {
   oidc = provider === "entra" || provider === "auth0"
     ? createOidcProviderConfig(provider, process.env)
