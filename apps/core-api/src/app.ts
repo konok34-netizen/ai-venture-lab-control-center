@@ -1,6 +1,8 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
-import { authenticateActor, requirePermission, type OidcConfig } from "./authz/oidc.js";\nimport type { createPrivateStorage } from "./documents/private-storage.js";\nimport { evaluateAgentTask } from "./agents/policy.js";
+import { authenticateActor, requirePermission, type OidcConfig } from "./authz/oidc.js";
+import type { createPrivateStorage } from "./documents/private-storage.js";
+import { evaluateAgentTask } from "./agents/policy.js";
 
 export type ReadinessCheck = () => Promise<boolean>;
 export type ApiOptions = {
