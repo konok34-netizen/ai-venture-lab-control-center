@@ -443,10 +443,16 @@ export function buildApp(
       try {
         await client.query("BEGIN");
         const locked = await client.query(
-          `SELECT t.id, t.status, t.approval_request_id, a.status AS agent_status
+          `SELECT t.id, t.status, t.approval_request_id, t.project_id, a.status AS agent_status
            FROM ai_agent_tasks t JOIN ai_agents a ON a.id = t.agent_id
-           WHERE t.id = $1 AND t.organization_id = $2 FOR UPDATE OF t`,
-          [request.params.taskId, actor.organizationId]
+           WHERE t.id = $1 AND t.organization_id = $2
+             AND (t.project_id IS NULL OR EXISTS (
+               SELECT 1 FROM project_memberships pm
+               WHERE pm.project_id = t.project_id AND pm.organization_id = t.organization_id
+                 AND pm.user_id = $3 AND pm.status = 'active'
+             ))
+           FOR UPDATE OF t`,
+          [request.params.taskId, actor.organizationId, actor.userId]
         );
         const task = locked.rows[0];
         if (!task) {
@@ -507,8 +513,15 @@ export function buildApp(
           await client.query("BEGIN");
           const locked = await client.query(
             `SELECT id, project_id, status FROM ai_agent_tasks
-             WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
-            [request.params.taskId, actor.organizationId]
+             WHERE id = $1 AND organization_id = $2
+               AND (project_id IS NULL OR EXISTS (
+                 SELECT 1 FROM project_memberships pm
+                 WHERE pm.project_id = ai_agent_tasks.project_id
+                   AND pm.organization_id = ai_agent_tasks.organization_id
+                   AND pm.user_id = $3 AND pm.status = 'active'
+               ))
+             FOR UPDATE`,
+            [request.params.taskId, actor.organizationId, actor.userId]
           );
           const task = locked.rows[0];
           if (!task) {
@@ -800,8 +813,15 @@ export function buildApp(
           await client.query("BEGIN");
           const locked = await client.query(
             `SELECT id, project_id, status FROM approval_requests
-             WHERE id = $1 AND organization_id = $2 FOR UPDATE`,
-            [request.params.approvalId, actor.organizationId]
+             WHERE id = $1 AND organization_id = $2
+               AND (project_id IS NULL OR EXISTS (
+                 SELECT 1 FROM project_memberships pm
+                 WHERE pm.project_id = approval_requests.project_id
+                   AND pm.organization_id = approval_requests.organization_id
+                   AND pm.user_id = $3 AND pm.status = 'active'
+               ))
+             FOR UPDATE`,
+            [request.params.approvalId, actor.organizationId, actor.userId]
           );
           const current = locked.rows[0];
           if (!current) {
